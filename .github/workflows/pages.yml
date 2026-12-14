@@ -4,7 +4,7 @@ name: 시청자 웹 배포
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     paths: ['web/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 
