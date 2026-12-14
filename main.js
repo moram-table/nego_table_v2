@@ -203,8 +203,9 @@ let appReady = false; // 로딩이 끝나 메인 화면이 뜬 뒤에만 메뉴�
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1300,           // 왼쪽 표(1000) + 오른쪽 채팅
-    height: 740,
+    // 16:9 (메뉴바 뺀 화면 기준). 왼쪽 표 + 오른쪽 채팅(330)
+    width: 1344,
+    height: 756,
     useContentSize: true,  // 메뉴바를 뺀 화면 크기 기준
     resizable: false,      // 창 크기 고정
     maximizable: false,

@@ -1,11 +1,11 @@
 // 채팅 패널 (방송인 프로그램·시청자 웹 공통)
-// - 메시지 글자는 textContent 로만 넣는다 (상대가 HTML 을 보내도 글자 그대로 보임)
-// - 이모티콘: 입력칸 왼쪽 😀 버튼 → 목록에서 눌러 고르기(여러 개) → 입력칸 위에 쌓임 → [전송]
-//   쌓인 이모티콘을 누르면 빠짐. 그림은 방송인 PC 의 data/img/icon 에서 옴
+// - 입력칸 하나에 글자와 이모티콘을 섞어서 씀: 😀 → 이모티콘을 누르면 커서 자리에 들어감 (백스페이스로 지워짐)
+// - 보낼 때는 parts: ['글자', { e: '이모티콘' }, …] 로 바꿔서 보냄 (protocol.js normalizeParts)
+// - 받은 메시지는 글자는 textContent, 이모티콘은 <img> 로만 그림 (상대가 HTML 을 보내도 글자 그대로)
 (function (root) {
   const MAX_LINES = 300; // 오래된 줄은 지움
 
-  // el: <section class="card chat"> / opts: { onSend(text, emotes), emptyText, placeholder }
+  // el: <section class="card chat"> / opts: { onSend(parts), emptyText, placeholder }
   function create(el, opts) {
     const P = root.NegoProtocol;
     el.innerHTML = '';
@@ -19,10 +19,6 @@
     const panel = document.createElement('div');
     panel.className = 'emote-panel';
     panel.hidden = true;
-    // 고른 이모티콘 (보내기 전)
-    const tray = document.createElement('div');
-    tray.className = 'emote-tray';
-    tray.hidden = true;
 
     const form = document.createElement('form');
     form.className = 'chat-form';
@@ -31,27 +27,29 @@
     emoteBtn.className = 'emote-btn';
     emoteBtn.textContent = '😀';
     emoteBtn.title = '이모티콘';
-    const input = document.createElement('input');
-    input.type = 'text';
-    input.maxLength = P.CHAT_MAX;
-    const placeholder = opts.placeholder || '메시지 입력';
-    input.placeholder = placeholder;
-    input.autocomplete = 'off';
+    // 글자 + 이모티콘 입력칸
+    const input = document.createElement('div');
+    input.className = 'chat-input';
+    input.contentEditable = 'true';
+    input.setAttribute('role', 'textbox');
     input.spellcheck = false;
+    const placeholder = opts.placeholder || '메시지 입력';
+    input.dataset.placeholder = placeholder;
     const send = document.createElement('button');
     send.type = 'submit';
     send.textContent = '전송';
     form.append(emoteBtn, input, send);
-    // 아래쪽 묶음: [이모티콘 판(위에 떠 있음)] [고른 이모티콘] [입력칸]
+
+    // 아래쪽 묶음: [이모티콘 판(위에 떠 있음)] [입력칸]
     const bottom = document.createElement('div');
     bottom.className = 'chat-bottom';
-    bottom.append(panel, tray, form);
+    bottom.append(panel, form);
     el.append(head, log, bottom);
 
     const images = new Map(); // 이모티콘 이름 → 그림 주소
     let names = [];           // 목록 순서
-    let picked = [];          // 고른 이모티콘 이름들
-    let panelNote = '';       // 목록 아래(또는 비었을 때) 안내 글
+    let panelNote = '';       // 목록 위 안내 글 (비었을 때 이유, 건너뛴 파일 등)
+    let enabled = true;
 
     const showEmpty = () => {
       const empty = document.createElement('div');
@@ -61,7 +59,7 @@
     };
     showEmpty();
 
-    // ---------- 이모티콘 ----------
+    // ---------- 이모티콘 그림 ----------
     function emoteImg(name, cls) {
       const img = document.createElement('img');
       img.className = cls;
@@ -87,45 +85,113 @@
         b.type = 'button';
         b.className = 'emote-pick';
         b.append(emoteImg(name, 'emote-thumb'));
-        b.addEventListener('click', () => pick(name));
+        b.addEventListener('mousedown', (e) => e.preventDefault()); // 입력칸 커서를 잃지 않게
+        b.addEventListener('click', () => insertEmote(name));
         panel.append(b);
       });
     }
 
-    function renderTray() {
-      tray.innerHTML = '';
-      tray.hidden = picked.length === 0;
-      picked.forEach((name, i) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'emote-chip';
-        b.title = `${name} (누르면 빼기)`;
-        b.append(emoteImg(name, 'emote-thumb'));
-        b.addEventListener('click', () => { picked.splice(i, 1); renderTray(); });
-        tray.append(b);
-      });
-      if (picked.length) {
-        const count = document.createElement('span');
-        count.className = 'emote-count';
-        count.textContent = `${picked.length}/${P.EMOTE_PER_MSG}`;
-        tray.append(count);
-      }
+    // ---------- 입력칸 ----------
+    // 마지막 커서 위치 (이모티콘 판을 누르는 동안 커서가 사라져도 그 자리에 넣으려고)
+    let savedRange = null;
+    document.addEventListener('selectionchange', () => {
+      const sel = document.getSelection();
+      if (sel.rangeCount && input.contains(sel.getRangeAt(0).startContainer)) savedRange = sel.getRangeAt(0).cloneRange();
+    });
+
+    function caretRange() {
+      if (savedRange && input.contains(savedRange.startContainer)) return savedRange;
+      const r = document.createRange(); // 커서가 없으면 맨 끝
+      r.selectNodeContents(input);
+      r.collapse(false);
+      return r;
     }
 
-    function pick(name) {
-      if (input.disabled) return;
-      if (picked.length >= P.EMOTE_PER_MSG) return;
-      picked.push(name);
-      renderTray();
+    function placeCaretAfter(node) {
+      const r = document.createRange();
+      r.setStartAfter(node);
+      r.collapse(true);
+      const sel = document.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      savedRange = r.cloneRange();
     }
 
+    function insertEmote(name) {
+      if (!enabled) return;
+      if (input.querySelectorAll('img[data-emote]').length >= P.EMOTE_PER_MSG) return; // 한 번에 10개까지
+      input.focus();
+      const r = caretRange();
+      r.deleteContents();
+      const img = emoteImg(name, 'input-emote');
+      r.insertNode(img);
+      placeCaretAfter(img);
+      updateEmpty();
+    }
+
+    // 입력칸 내용 → parts
+    function readParts() {
+      const parts = [];
+      const walk = (node) => {
+        node.childNodes.forEach((n) => {
+          if (n.nodeType === Node.TEXT_NODE) {
+            parts.push(n.nodeValue.replace(/ /g, ' '));
+          } else if (n.nodeName === 'IMG' && n.dataset.emote) {
+            parts.push({ e: n.dataset.emote });
+          } else if (n.nodeName === 'BR') {
+            parts.push(' ');
+          } else if (n.nodeType === Node.ELEMENT_NODE) {
+            parts.push(' ');
+            walk(n);
+          }
+        });
+      };
+      walk(input);
+      return P.normalizeParts(parts);
+    }
+
+    // 다 지웠으면 칸을 완전히 비워서 안내 글(placeholder)이 다시 보이게
+    function updateEmpty() {
+      if (!input.querySelector('img') && !input.textContent.trim()) input.innerHTML = '';
+    }
+    input.addEventListener('input', updateEmpty);
+
+    // 붙여넣기는 글자만 (다른 곳의 그림·서식은 안 들어오게)
+    input.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const text = (e.clipboardData || window.clipboardData).getData('text/plain').replace(/[\r\n]+/g, ' ');
+      document.execCommand('insertText', false, text);
+    });
+    input.addEventListener('drop', (e) => e.preventDefault());
+
+    // Enter = 보내기 (한글 입력 중인 Enter 는 글자 확정이라 무시)
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      if (!e.shiftKey) form.requestSubmit();
+    });
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!enabled) return;
+      const parts = readParts();
+      if (!parts) return;
+      opts.onSend(parts);
+      input.innerHTML = '';
+      savedRange = null;
+      closePanel();
+      input.focus();
+    });
+
+    // ---------- 이모티콘 판 ----------
     const closePanel = () => { panel.hidden = true; emoteBtn.classList.remove('on'); };
+    emoteBtn.addEventListener('mousedown', (e) => e.preventDefault());
     emoteBtn.addEventListener('click', () => {
       panel.hidden = !panel.hidden;
       emoteBtn.classList.toggle('on', !panel.hidden);
     });
     document.addEventListener('click', (e) => {
-      if (!panel.hidden && !panel.contains(e.target) && e.target !== emoteBtn && !tray.contains(e.target)) closePanel();
+      if (!panel.hidden && !panel.contains(e.target) && e.target !== emoteBtn && !input.contains(e.target)) closePanel();
     });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
 
@@ -134,9 +200,9 @@
     function setEmotes(list, note = '') {
       names = list.slice();
       panelNote = note || (names.length ? '' : '이모티콘이 없어요');
-      picked = picked.filter((n) => names.includes(n));
+      // 목록에서 빠진 이모티콘은 입력칸에서도 뺌
+      input.querySelectorAll('img[data-emote]').forEach((img) => { if (!names.includes(img.dataset.emote)) img.remove(); });
       renderPanel();
-      renderTray();
     }
 
     function setEmoteImage(name, src) {
@@ -146,21 +212,8 @@
       });
     }
 
-    // ---------- 보내기 ----------
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      if (input.disabled) return;
-      const text = P.cleanChat(input.value);
-      if (!text && !picked.length) return;
-      opts.onSend(text, picked.slice());
-      input.value = '';
-      picked = [];
-      renderTray();
-      closePanel();
-      input.focus();
-    });
-
-    // msg: { from: 'host'|'viewer'|'system', name, text, emotes }
+    // ---------- 메시지 표시 ----------
+    // msg: { from: 'host'|'viewer'|'system', name, parts } (또는 text)
     function add(msg) {
       const empty = log.querySelector('.chat-empty');
       if (empty) empty.remove();
@@ -173,13 +226,10 @@
         who.textContent = msg.name || (msg.from === 'host' ? '방송인' : '시청자');
         line.append(who);
       }
-      if (msg.text) line.append(document.createTextNode(msg.text));
-      if (msg.emotes && msg.emotes.length) {
-        const box = document.createElement('span'); // 글자와 같은 줄에 이어서
-        box.className = 'chat-emotes';
-        msg.emotes.forEach((name) => box.append(emoteImg(name, 'chat-emote')));
-        line.append(box);
-      }
+      (msg.parts || [msg.text || '']).forEach((p) => {
+        if (typeof p === 'string') line.append(document.createTextNode(p));
+        else line.append(emoteImg(p.e, 'chat-emote'));
+      });
       log.append(line);
       while (log.children.length > MAX_LINES) log.firstChild.remove();
       if (nearBottom || msg.mine) log.scrollTop = log.scrollHeight;
@@ -192,11 +242,13 @@
     function clear() { log.innerHTML = ''; showEmpty(); }
 
     function setEnabled(on) {
-      input.disabled = !on;
+      enabled = on;
+      input.contentEditable = on ? 'true' : 'false';
+      input.classList.toggle('disabled', !on);
       send.disabled = !on;
       emoteBtn.disabled = !on;
-      if (!on) { closePanel(); picked = []; renderTray(); }
-      input.placeholder = on ? placeholder : '연결되면 채팅할 수 있어요';
+      if (!on) { closePanel(); input.innerHTML = ''; }
+      input.dataset.placeholder = on ? placeholder : '연결되면 채팅할 수 있어요';
     }
 
     return { add, clear, setEnabled, setEmotes, setEmoteImage };

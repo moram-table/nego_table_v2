@@ -100,45 +100,62 @@ def main():
             print('OK 버튼 4개, 내 칸만 활성')
 
             # 5) 채팅 양방향, HTML 은 글자 그대로
-            viewer.fill('.chat-form input', '안녕하세요 <b>굵게</b>')
-            viewer.press('.chat-form input', 'Enter')
+            viewer.fill('.chat-input', '안녕하세요 <b>굵게</b>')
+            viewer.press('.chat-input', 'Enter')
             expect(host.locator('.chat-msg.viewer').last).to_contain_text('안녕하세요 <b>굵게</b>')
             expect(viewer.locator('.chat-msg.viewer').last).to_contain_text('미리보기시청자')
             assert host.locator('.chat-msg.viewer b').count() == 0
-            host.fill('.chat-form input', '어서오세요')
-            host.press('.chat-form input', 'Enter')
+            host.fill('.chat-input', '어서오세요')
+            host.press('.chat-input', 'Enter')
             expect(viewer.locator('.chat-msg.host').last).to_contain_text('이게모람어서오세요')
             print('OK 채팅')
 
-            # 5-0) 이모티콘: 목록에서 여러 개 골라 글과 함께 보내기 (그림은 방송인 PC 에서 나눠서 옴)
+            # 5-0) 이모티콘: 입력칸 커서 자리에 글자와 섞어서 넣기 (그림은 방송인 PC 에서 나눠서 옴)
+            ORDER = """el => [...el.childNodes].map(n => n.nodeName === 'IMG' ? '[' + n.dataset.emote + ']'
+                       : (n.classList && n.classList.contains('who')) ? '' : n.textContent).join('')"""
             viewer.click('.emote-btn')
             expect(viewer.locator('.emote-panel')).to_be_visible()
             expect(viewer.locator('.emote-pick')).to_have_count(3)
             viewer.wait_for_function("""() => [...document.querySelectorAll('.emote-panel img')]
                 .every(i => i.complete && i.naturalWidth > 0)""", timeout=15000)
-            viewer.click('.emote-pick img[data-emote="뺙"]')
+            viewer.click('.chat-input')
+            viewer.keyboard.type('11 ')
             viewer.click('.emote-pick img[data-emote="뺙"]')
             viewer.click('.emote-pick img[data-emote="큰그림"]')
-            expect(viewer.locator('.emote-tray .emote-chip')).to_have_count(3)
-            viewer.click('.emote-tray .emote-chip >> nth=1')  # 하나 빼기
-            expect(viewer.locator('.emote-tray .emote-chip')).to_have_count(2)
-            viewer.fill('.chat-form input', 'ㅋㅋ')
-            viewer.press('.chat-form input', 'Enter')
+            viewer.keyboard.type(' 진짜')
+            expect(viewer.locator('.chat-input img')).to_have_count(2)  # 입력칸 안에 그림
+            viewer.keyboard.press('Backspace')  # 글자처럼 지워짐
+            viewer.keyboard.press('Backspace')
+            viewer.keyboard.press('Backspace')  # ' 진짜' 다 지움
+            viewer.keyboard.press('Backspace')  # 큰그림 지움
+            expect(viewer.locator('.chat-input img')).to_have_count(1)
+            viewer.keyboard.type(' 진짜')
+            viewer.screenshot(path=f'{SHOTS}/16_viewer_inline_input.png')
+            viewer.keyboard.press('Enter')
             last = host.locator('.chat-msg.viewer').last
-            expect(last).to_contain_text('ㅋㅋ')
-            expect(last.locator('img.chat-emote')).to_have_count(2)
-            expect(viewer.locator('.chat-msg.viewer').last.locator('img.chat-emote')).to_have_count(2)
+            expect(last.locator('img.chat-emote')).to_have_count(1)
+            assert last.evaluate(ORDER) == '11 [뺙] 진짜', last.evaluate(ORDER)
+            expect(viewer.locator('.chat-msg.viewer').last.locator('img.chat-emote')).to_have_count(1)  # 돌아온 메시지 기다림
+            assert viewer.locator('.chat-msg.viewer').last.evaluate(ORDER) == '11 [뺙] 진짜'
+            expect(viewer.locator('.chat-input')).to_have_text('')
+            # 글자 맨 앞에 끼워 넣기 + 큰 그림이 제대로 도착했는지
+            viewer.click('.chat-input')
+            viewer.keyboard.type('뒤')
+            viewer.keyboard.press('Home')
+            viewer.click('.emote-btn')
+            viewer.click('.emote-pick img[data-emote="큰그림"]')
+            viewer.keyboard.press('Enter')
+            expect(host.locator('.chat-msg.viewer').last.locator('img')).to_have_count(1)
+            assert host.locator('.chat-msg.viewer').last.evaluate(ORDER) == '[큰그림]뒤'
+            expect(viewer.locator('.chat-msg.viewer').last.locator('img[data-emote="큰그림"]')).to_have_count(1)
             assert viewer.locator('.chat-msg.viewer').last.locator('img[data-emote="큰그림"]').evaluate('i => i.naturalWidth') == 200
-            expect(viewer.locator('.emote-tray')).to_be_hidden()
             # 방송인: 글 없이 이모티콘만
             host.click('.emote-btn')
             host.click('.emote-pick img[data-emote="초코우유"]')
             host.click('.chat-form button[type=submit]')
             expect(viewer.locator('.chat-msg.host').last.locator('img[data-emote="초코우유"]')).to_have_count(1)
-            viewer.click('.emote-btn')
             viewer.screenshot(path=f'{SHOTS}/11_viewer_emotes.png')
-            viewer.keyboard.press('Escape')
-            print('OK 이모티콘')
+            print('OK 이모티콘 (입력칸에 섞어 넣기)')
 
             # 5-1) [추가]: 시청자가 방송인 목록에서 고름 → 양쪽에 표시
             TOP = '.items[data-side="top"]'
@@ -214,14 +231,14 @@ def main():
             print('OK 항목 삭제')
 
             # 5-7) 채팅 명령 !추가 (목록에 없는 항목을 일회성으로)
-            viewer.fill('.chat-form input', '!추가 할모람20분')
-            viewer.press('.chat-form input', 'Enter')
+            viewer.fill('.chat-input', '!추가 할모람20분')
+            viewer.press('.chat-input', 'Enter')
             expect(host.locator(f'{TOP} .row .label')).to_have_text(['할모람20분'])
             expect(host.locator('.chat-msg.system').last).to_contain_text("'할모람20분' 추가")
             expect(viewer.locator('.chat-msg.system').last).to_contain_text("'할모람20분' 추가")
             assert host.locator('.chat-msg.viewer', has_text='!추가').count() == 0  # 명령은 채팅으로 안 보임
-            host.fill('.chat-form input', '!추가 노래 한 곡')
-            host.press('.chat-form input', 'Enter')
+            host.fill('.chat-input', '!추가 노래 한 곡')
+            host.press('.chat-input', 'Enter')
             expect(viewer.locator(f'{BOT} .row .label')).to_contain_text(['노래 한 곡'])
             print('OK !추가 명령')
 

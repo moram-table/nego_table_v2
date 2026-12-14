@@ -5,7 +5,7 @@
   if (typeof module === 'object' && module.exports) module.exports = P;
   else root.NegoProtocol = P;
 })(typeof self !== 'undefined' ? self : this, function () {
-  const PROTO_VERSION = 4; // 메시지 규칙이 바뀌면 올림 (예전 페이지는 새로고침 안내)
+  const PROTO_VERSION = 5; // 메시지 규칙이 바뀌면 올림 (예전 페이지는 새로고침 안내)
   const PEER_PREFIX = 'nego-table-v2-'; // PeerJS 아이디 = 이 글자 + 방 코드
   const CHAT_MAX = 200;                 // 채팅 한 번에 최대 글자 수
   const NAME_MAX = 40;
@@ -55,14 +55,52 @@
   const isEmoteName = (s) => typeof s === 'string' && /^[^\s\\/.:*?"<>|]{1,40}$/u.test(s);
   const validEmoteList = (a, max) => Array.isArray(a) && a.length <= max && a.every(isEmoteName);
 
-  // 채팅 글 + 이모티콘. 둘 다 없으면 null
-  function parseChatBody(m) {
-    const emotes = m.emotes === undefined ? [] : m.emotes;
-    if (!validEmoteList(emotes, EMOTE_PER_MSG)) return null;
-    const text = cleanChat(m.text);
-    if (!text && !emotes.length) return null;
-    return { text, emotes: emotes.slice() };
+  // ---------- 채팅 내용: 글자와 이모티콘을 순서대로 ----------
+  // parts: [ '글자', { e: '이모티콘이름' }, '글자', … ]  (글자는 모두 합쳐 200자, 이모티콘 10개까지)
+  const isEmotePart = (p) => isObj(p) && Object.keys(p).length === 1 && isEmoteName(p.e);
+  const cleanPart = (t) => t
+    .replace(/[\t\r\n]+/g, ' ')
+    .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g, '') // eslint-disable-line no-control-regex
+    .replace(/ {2,}/g, ' ');
+
+  // 받은 parts 를 정리 (빈 글자 빼기, 붙은 글자 합치기, 앞뒤 공백 정리, 200자 제한). 이상하면 null
+  function normalizeParts(raw) {
+    if (!Array.isArray(raw) || raw.length > 80) return null;
+    const out = [];
+    let emotes = 0;
+    for (const p of raw) {
+      if (typeof p === 'string') {
+        if (p.length > 1000) return null;
+        const t = cleanPart(p);
+        if (!t) continue;
+        const last = out.length - 1;
+        if (last >= 0 && typeof out[last] === 'string') out[last] = (out[last] + t).replace(/ {2,}/g, ' ');
+        else out.push(t);
+      } else if (isEmotePart(p)) {
+        emotes += 1;
+        if (emotes > EMOTE_PER_MSG) return null;
+        out.push({ e: p.e });
+      } else {
+        return null;
+      }
+    }
+    if (typeof out[0] === 'string') out[0] = out[0].replace(/^ +/, '');
+    const end = out.length - 1;
+    if (end >= 0 && typeof out[end] === 'string') out[end] = out[end].replace(/ +$/, '');
+    let left = CHAT_MAX;
+    for (let i = 0; i < out.length; i += 1) {
+      if (typeof out[i] !== 'string') continue;
+      if (out[i].length > left) out[i] = out[i].slice(0, left);
+      left -= out[i].length;
+    }
+    const result = out.filter((p) => p !== '');
+    return result.length ? result : null;
   }
+
+  // 글자로 바꾼 내용 (이모티콘은 [이름]) — 기록·알림용
+  const chatPlainText = (parts) => parts.map((p) => (typeof p === 'string' ? p : `[${p.e}]`)).join('');
+  // 글자만 있으면 그 글자, 이모티콘이 섞여 있으면 null — '!추가' 같은 명령 확인용
+  const chatOnlyText = (parts) => (parts.every((p) => typeof p === 'string') ? parts.join('') : null);
 
   // PeerJS(JSON 방식)는 메시지 하나가 약 16KB 를 넘으면 보내지 못하고 연결 오류를 냄
   // → 큰 메시지는 { type:'wire', id, i, n, data } 조각으로 나눠 보내고 받는 쪽에서 합침 (net.js 가 사용)
@@ -150,8 +188,8 @@
       };
     }
     if (m.type === 'chat') {
-      const body = parseChatBody(m);
-      return body ? { type: 'chat', ...body } : null;
+      const parts = normalizeParts(m.parts);
+      return parts ? { type: 'chat', parts } : null;
     }
     if (m.type === 'act') return parseAction(m);
     return null;
@@ -285,9 +323,9 @@
         return { type: 'saved', ok: m.ok === true, text: str(m.text, CHAT_MAX) };
       case 'chat': {
         if (!['host', 'viewer', 'system'].includes(m.from)) return null;
-        const body = parseChatBody(m);
-        if (!body) return null;
-        return { type: 'chat', from: m.from, name: str(m.name, NAME_MAX), text: body.text, emotes: body.emotes, ts: Number(m.ts) || 0 };
+        const parts = normalizeParts(m.parts);
+        if (!parts) return null;
+        return { type: 'chat', from: m.from, name: str(m.name, NAME_MAX), parts, ts: Number(m.ts) || 0 };
       }
       case 'emotes': // 쓸 수 있는 이모티콘 이름 목록 (그림은 'emote' 조각으로 따로 옴)
         return validEmoteList(m.names, 300) ? { type: 'emotes', names: m.names.slice() } : null;
@@ -307,6 +345,7 @@
   return {
     PROTO_VERSION, PEER_PREFIX, CHAT_MAX, NAME_MAX, CUSTOM_MAX, EMOTE_PER_MSG, parseChatCommand,
     isEmoteName, splitEmote, emoteAssembler, wireSplit, wireJoiner,
+    normalizeParts, chatPlainText, chatOnlyText,
     makeRoomCode, isRoomCode, peerIdFor, emptyState, cleanChat,
     parseViewerMessage, parseHostMessage, applyAction,
   };

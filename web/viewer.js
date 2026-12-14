@@ -43,7 +43,7 @@
   const confirmBox = NegoConfirm.create({ mySide: 'top', onAnswer: (yes) => act({ op: 'confirm', yes }) });
   confirmBox.setNote('둘 다 [진행] 을 누르면 방송인 PC 에 이미지로 저장돼요');
   const chat = NegoChat.create($('#chat'), {
-    onSend: (text, emotes) => conn && conn.send({ type: 'chat', text, emotes }),
+    onSend: (parts) => conn && conn.send({ type: 'chat', parts }),
     emptyText: '접속하면 방송인과 채팅할 수 있어요',
     placeholder: '메시지 (!추가 ○○ 로 항목 추가)',
   });

@@ -585,16 +585,25 @@ body.capturing .clear-btn { display: none !important; } /* 저장 이미지에�
 .chat-msg.system { text-align: center; font-size: 14px; color: rgba(74, 46, 26, .6); }
 .chat-empty { margin: auto; color: rgba(74, 46, 26, .45); font-size: 14px; }
 .chat-form { display: flex; border-top: 2px dashed var(--brown-soft); }
-.chat-form input {
+.chat-form { align-items: stretch; }
+/* 글자 + 이모티콘 입력칸 (contenteditable). 길어지면 4줄까지 늘어나고 그 뒤는 스크롤 */
+.chat-input {
   flex: 1;
   min-width: 0;
-  border: none;
+  max-height: 112px;
+  overflow-y: auto;
   outline: none;
   background: rgba(255, 255, 255, .6);
-  padding: 12px;
-  font: 16px var(--font-body);
+  padding: 10px 12px;
+  font: 16px/1.5 var(--font-body);
   color: var(--brown-dark);
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: text;
 }
+.chat-input:empty::before { content: attr(data-placeholder); color: rgba(74, 46, 26, .45); pointer-events: none; }
+.chat-input.disabled { opacity: .6; cursor: default; }
+.input-emote { width: 24px; height: 24px; object-fit: contain; vertical-align: middle; margin: 0 1px; }
 .chat-form button {
   border: none;
   border-left: 2px dashed var(--brown-soft);
@@ -604,7 +613,7 @@ body.capturing .clear-btn { display: none !important; } /* 저장 이미지에�
   cursor: pointer;
 }
 .chat-form button:hover:not(:disabled) { background: #f0d9b2; }
-.chat-form :disabled { opacity: .5; cursor: default; }
+.chat-form button:disabled { opacity: .5; cursor: default; }
 
 /* 저장 이미지에는 표만 */
 body.capturing .side { visibility: hidden; }
@@ -635,8 +644,7 @@ body.capturing .bar-btn:disabled { opacity: 1; }
 
 /* ---------- 채팅 이모티콘 ---------- */
 .chat-bottom { position: relative; }
-/* 이모티콘은 글자와 같은 줄에 (글자 높이에 맞춰 가운데) */
-.chat-emotes { margin-left: 4px; }
+/* 이모티콘은 글자 사이 넣은 자리에 (글자 높이에 맞춰 가운데) */
 .chat-emote { width: 32px; height: 32px; object-fit: contain; vertical-align: middle; margin: 1px 2px; }
 .chat-emote.loading, .emote-thumb.loading { background: rgba(201, 139, 78, .15); border-radius: 8px; }
 .chat-form .emote-btn {
@@ -647,7 +655,7 @@ body.capturing .bar-btn:disabled { opacity: 1; }
   font-size: 20px;
 }
 .chat-form .emote-btn.on { background: var(--tan); }
-/* 이모티콘 목록 판: 고른 이모티콘·입력칸 바로 위에 떠 있음 */
+/* 이모티콘 목록 판: 입력칸 바로 위에 떠 있음 */
 .emote-panel {
   position: absolute;
   left: 8px;
@@ -665,14 +673,14 @@ body.capturing .bar-btn:disabled { opacity: 1; }
   border-radius: 14px;
   box-shadow: 0 6px 18px rgba(60, 35, 15, .25);
 }
-.emote-pick, .emote-chip {
+.emote-pick {
   border: none;
   background: transparent;
   border-radius: 10px;
   padding: 3px;
   cursor: pointer;
 }
-.emote-pick:hover, .emote-chip:hover { background: rgba(201, 139, 78, .2); }
+.emote-pick:hover { background: rgba(201, 139, 78, .2); }
 .emote-note {
   grid-column: 1 / -1;
   white-space: pre-line;
@@ -683,15 +691,3 @@ body.capturing .bar-btn:disabled { opacity: 1; }
   padding: 4px 6px 8px;
 }
 .emote-thumb { display: block; width: 48px; height: 48px; object-fit: contain; margin: auto; }
-/* 고른 이모티콘 (보내기 전) */
-.emote-tray {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-  padding: 4px 8px;
-  border-top: 2px dashed var(--brown-soft);
-  background: rgba(255, 255, 255, .5);
-}
-.emote-tray .emote-thumb { width: 36px; height: 36px; }
-.emote-count { margin-left: auto; font-size: 12px; color: rgba(74, 46, 26, .55); }
