@@ -1,0 +1,152 @@
+"""방송인 화면(브라우저 미리보기) + 시청자 웹을 실제로 연결해 보는 테스트.
+
+필요: python playwright, node 의 peer 패키지 (npm install 하면 devDependencies 로 설치됨)
+실행: npm run e2e   (내 PC 에 PeerJS 서버와 파일 서버를 잠깐 띄움)
+"""
+import os
+import subprocess
+import sys
+import time
+import socket
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PEER_BIN = os.environ.get('PEER_BIN') or os.path.join(ROOT, 'node_modules', '.bin', 'peerjs')
+SHOTS = os.environ.get('SHOTS', os.path.join(ROOT, 'test', 'shots'))
+PEER_PORT, WEB_PORT = 9123, 8123
+Q = f'?peer=localhost:{PEER_PORT}'
+HOST_URL = f'http://localhost:{WEB_PORT}/renderer/index.html{Q}'
+VIEWER_URL = f'http://localhost:{WEB_PORT}/web/index.html{Q}'
+
+
+def wait_port(port, timeout=15):
+    end = time.time() + timeout
+    while time.time() < end:
+        with socket.socket() as s:
+            if s.connect_ex(('127.0.0.1', port)) == 0:
+                return
+        time.sleep(0.2)
+    raise RuntimeError(f'port {port} not ready')
+
+
+def main():
+    os.makedirs(SHOTS, exist_ok=True)
+    procs = [
+        subprocess.Popen([PEER_BIN, '--port', str(PEER_PORT), '--host', '127.0.0.1'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
+        subprocess.Popen([sys.executable, '-m', 'http.server', str(WEB_PORT), '-d', ROOT],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL),
+    ]
+    errors = []
+    try:
+        wait_port(PEER_PORT)
+        wait_port(WEB_PORT)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+
+            def page(url, w=1300, h=740):
+                ctx = browser.new_context(viewport={'width': w, 'height': h})
+                p = ctx.new_page()
+                p.on('pageerror', lambda e: errors.append(f'{url}: {e}'))
+                p.goto(url)
+                return p
+
+            # 1) 방송인: 서버 열기 → 4자리 코드
+            host = page(HOST_URL)
+            host.click('#openServer')
+            expect(host.locator('#roomCode')).to_be_visible(timeout=10000)
+            code = host.locator('#roomCode').inner_text()
+            assert code.isdigit() and len(code) == 4, code
+            expect(host.locator('#roomCode')).to_have_class('conn-code hide-code')  # 처음엔 흐리게
+            host.screenshot(path=f'{SHOTS}/1_host_open.png')
+            print('방 코드:', code)
+
+            # 2) 잘못된 코드 → 방을 찾을 수 없음
+            lost = page(VIEWER_URL + '&guest=1')
+            lost.fill('#codeInput', '0000' if code != '0000' else '1111')
+            lost.click('#joinBtn')
+            expect(lost.locator('#joinStatus')).to_contain_text('방을 찾을 수 없어요', timeout=20000)
+            print('OK 잘못된 코드')
+
+            # 3) 치지직 로그인에서 돌아온 상황 (state 확인 → 자동 접속 → 방송인이 닉네임 확인)
+            viewer = page(VIEWER_URL)
+            viewer.evaluate(f"""() => {{ sessionStorage.setItem('nego.oauthState', 'S1');
+                                          sessionStorage.setItem('nego.room', '{code}'); }}""")
+            viewer.goto(VIEWER_URL + '&code=AUTHCODE&state=S1')
+            expect(viewer.locator('#inRoom')).to_be_visible(timeout=15000)
+            expect(viewer.locator('.bar[data-side="top"] .name')).to_have_text('미리보기시청자')
+            expect(viewer.locator('.bar[data-side="bottom"] .name')).to_have_text('이게모람')
+            assert 'code=' not in viewer.url, viewer.url  # 주소창에서 인증 코드 지움
+            expect(host.locator('.bar[data-side="top"] .name')).to_have_text('미리보기시청자')
+            expect(host.locator('#connStatus')).to_contain_text('미리보기시청자')
+            print('OK 로그인 후 자동 접속, 닉네임 표시')
+
+            # 4) 버튼: 내 칸만 누를 수 있음
+            assert viewer.locator('.bar[data-side="top"] .bar-btn').evaluate_all('bs => bs.every(b => !b.disabled)')
+            assert viewer.locator('.bar[data-side="bottom"] .bar-btn').evaluate_all('bs => bs.every(b => b.disabled)')
+            assert host.locator('.bar[data-side="bottom"] .bar-btn').evaluate_all('bs => bs.every(b => !b.disabled)')
+            assert host.locator('.bar[data-side="top"] .bar-btn').evaluate_all('bs => bs.every(b => b.disabled)')
+            assert viewer.locator('.bar[data-side="top"] .bar-btn').count() == 4
+            print('OK 버튼 4개, 내 칸만 활성')
+
+            # 5) 채팅 양방향, HTML 은 글자 그대로
+            viewer.fill('.chat-form input', '안녕하세요 <b>굵게</b>')
+            viewer.press('.chat-form input', 'Enter')
+            expect(host.locator('.chat-msg.viewer').last).to_contain_text('안녕하세요 <b>굵게</b>')
+            expect(viewer.locator('.chat-msg.viewer').last).to_contain_text('미리보기시청자')
+            assert host.locator('.chat-msg.viewer b').count() == 0
+            host.fill('.chat-form input', '어서오세요')
+            host.press('.chat-form input', 'Enter')
+            expect(viewer.locator('.chat-msg.host').last).to_contain_text('이게모람어서오세요')
+            print('OK 채팅')
+
+            # 6) 두 번째 시청자는 거절, 첫 시청자 유지
+            second = page(VIEWER_URL + '&guest=1')
+            second.fill('#codeInput', code)
+            second.click('#joinBtn')
+            expect(second.locator('#joinStatus')).to_contain_text('이미 다른 시청자가', timeout=15000)
+            expect(host.locator('.bar[data-side="top"] .name')).to_have_text('미리보기시청자')
+            print('OK 두 번째 시청자 거절')
+
+            host.screenshot(path=f'{SHOTS}/2_host_chat.png')
+            viewer.screenshot(path=f'{SHOTS}/3_viewer_chat.png')
+
+            # 7) 시청자가 탭을 닫음 → 방송인 쪽 이름 비우고 알림
+            viewer.context.close()
+            expect(host.locator('.chat-msg.system').last).to_contain_text('나갔어요', timeout=20000)
+            expect(host.locator('.bar[data-side="top"] .name')).to_have_text('')
+            print('OK 시청자 나감 감지')
+
+            # 8) state 가 다르면 접속 안 함
+            bad = page(VIEWER_URL)
+            bad.evaluate(f"() => {{ sessionStorage.setItem('nego.oauthState', 'S1'); sessionStorage.setItem('nego.room', '{code}'); }}")
+            bad.goto(VIEWER_URL + '&code=X&state=EVIL')
+            expect(bad.locator('#joinStatus')).to_contain_text('로그인 정보가 맞지 않아요')
+            expect(bad.locator('#inRoom')).to_be_hidden()
+            print('OK state 불일치 거부')
+
+            # 9) 게스트로 다시 들어온 뒤 방송인이 서버 닫기 → 시청자 끊김
+            g = page(VIEWER_URL + '&guest=1')
+            g.fill('#codeInput', code)
+            g.click('#joinBtn')
+            expect(g.locator('#inRoom')).to_be_visible(timeout=15000)
+            expect(host.locator('.bar[data-side="top"] .name')).to_have_text('게스트')
+            g.screenshot(path=f'{SHOTS}/4_viewer_guest.png')
+            host.click('#closeServer')
+            expect(g.locator('#joinForm')).to_be_visible(timeout=15000)
+            expect(g.locator('#joinStatus')).to_contain_text('끊겼')
+            expect(host.locator('#openServer')).to_be_visible()
+            print('OK 서버 닫기')
+
+            g.screenshot(path=f'{SHOTS}/5_viewer_join.png')
+            browser.close()
+    finally:
+        for p in procs:
+            p.terminate()
+    if errors:
+        print('페이지 오류:', *errors, sep='\n')
+        sys.exit(1)
+    print('전부 통과')
+
+
+if __name__ == '__main__':
+    main()

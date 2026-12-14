@@ -1,0 +1,4 @@
+[
+  { "label": "심판", "file": "judge.json" },
+  { "label": "로아", "file": "loa.json" }
+]

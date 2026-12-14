@@ -1,0 +1,14 @@
+{
+  "topPlaceholder": "OOO",
+  "bottomName": "이게모람",
+  "saveDir": "captures",
+  "theme": {
+    "panelOpacity": 0.74,
+    "blur": 6
+  },
+  "chzzk": {
+    "clientId": "6a9831d6-0e5e-4d5f-a170-69b116e08912",
+    "allowGuest": false
+  },
+  "peer": {}
+}

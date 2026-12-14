@@ -1,0 +1,565 @@
+// 방송인 화면 로직 (v2)
+// window.api 는 preload.js 가 제공. 브라우저로 직접 열었을 때(미리보기·테스트)를 위한 대체 기능 포함.
+//   브라우저 미리보기에서는 ?peer=localhost:9000 으로 내 PC 의 PeerJS 서버를 쓸 수 있음
+const bridge = window.api || {
+  loadData: async () => ({
+    config: {
+      topPlaceholder: 'OOO',
+      bottomName: '이게모람',
+      chzzk: { allowGuest: true },
+      peer: window.NegoNet.peerOptionsFrom(location.search),
+    },
+    categories: [],
+  }),
+  saveData: async () => ({ ok: true }),
+  saveCapture: async (rect, name) => ({ file: `(미리보기) ${name}.png` }),
+  loadImages: async () => ({ cancel: null, confirm: null, background: null }),
+  chzzkProfile: async () => ({ ok: true, name: '미리보기시청자' }),
+  onEditItems: () => {},
+  onReloadImages: () => {},
+  onToast: () => {},
+  onAbout: () => {},
+  getAppInfo: async () => ({ name: 'nego_table', version: '' }),
+};
+
+const P = window.NegoProtocol;
+const HELLO_TIMEOUT_MS = 15000;      // 들어온 뒤 이 시간 안에 로그인 확인이 안 되면 내보냄
+const CHAT_BURST = { count: 6, ms: 4000 }; // 시청자 채팅 도배 막기: 4초에 6개까지
+
+// ---------- 상태 ----------
+let config = {};
+let state = P.emptyState('');  // 위 = 시청자 칸, 아래 = 방송인 칸 (방송인 프로그램이 기준)
+const ui = { lastChecked: null };
+const net = {
+  room: null,      // 열린 방 (NegoNet.openRoom 결과)
+  viewer: null,    // 들어온 시청자 연결 (1명만)
+  ready: false,    // 시청자 치지직 확인까지 끝났는지
+  helloTimer: null,
+  chatTimes: [],
+};
+
+const $ = (sel) => document.querySelector(sel);
+let board;
+let chat;
+
+// ---------- 초기화 ----------
+async function init() {
+  const data = await bridge.loadData();
+  config = data.config || {};
+  applyTheme(config.theme || {});
+  state = P.emptyState(config.bottomName || '');
+
+  board = NegoBoard.create($('#board'), {
+    mySide: 'bottom',
+    placeholder: config.topPlaceholder || 'OOO',
+    onButton: () => toast('버튼 기능은 다음 업데이트에서 연결돼요'),
+  });
+  chat = NegoChat.create($('#chat'), {
+    onSend: sendHostChat,
+    emptyText: '시청자가 들어오면 여기서 채팅해요',
+  });
+  chat.setEnabled(false);
+
+  $('#openServer').addEventListener('click', openServer);
+  $('#closeServer').addEventListener('click', () => closeServer());
+  // 코드는 방송 화면에 그대로 보이지 않게 흐리게 시작. 누르면 보이기/숨기기
+  $('#roomCode').addEventListener('click', () => $('#roomCode').classList.toggle('hide-code'));
+
+  $('#confirmNo').addEventListener('click', cancelConfirm);
+  $('#confirmYes').addEventListener('click', confirmAndSave);
+  initEditor();
+  bridge.onEditItems(openEditor);
+  bridge.onToast(toast);
+  bridge.onAbout(openAbout);
+  $('#aboutModal').addEventListener('click', (e) => {
+    if (e.target.id === 'aboutModal' || e.target.closest('[data-close]')) closeAbout();
+  });
+  bridge.onReloadImages(async () => {
+    applyTheme((await bridge.loadData()).config.theme || {});
+    await applyImages();
+    toast('이미지와 테마를 다시 불러왔어요');
+  });
+  await applyImages();
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { cancelConfirm(); closeEditor(); closeAbout(); }
+  });
+  window.addEventListener('beforeunload', () => { if (net.room) net.room.close(); });
+
+  render();
+}
+
+// 화면을 다시 그리고, 시청자에게도 같은 상태를 보냄
+function render() {
+  board.render(state);
+  if (net.room && net.viewer && net.ready) net.room.send(net.viewer, { type: 'state', state });
+  // 확정 팝업이 떠 있는데 체크가 풀리면 닫기
+  if (!$('#confirmModal').hidden && !(state.checks.top && state.checks.bottom)) closeConfirm();
+}
+
+// ---------- 서버 (방) ----------
+function setStatus(text, ok = false) {
+  $('#connStatus').textContent = text;
+  $('#connStatus').classList.toggle('ok', ok);
+}
+
+function systemChat(text) {
+  const msg = { type: 'chat', from: 'system', name: '', text, ts: Date.now() };
+  chat.add(msg);
+  if (net.room && net.viewer && net.ready) net.room.send(net.viewer, msg);
+}
+
+async function openServer() {
+  if (net.room) return;
+  $('#openServer').disabled = true;
+  setStatus('서버 여는 중…');
+  try {
+    net.room = await NegoNet.openRoom({
+      peerOptions: config.peer || {},
+      onConnect: onViewerConnect,
+      onMessage: onViewerMessage,
+      onLeave: onViewerLeave,
+      onProblem: (text) => toast(text),
+    });
+  } catch (err) {
+    console.error(err);
+    setStatus('서버를 열지 못했어요');
+    toast(err.message);
+    $('#openServer').disabled = false;
+    return;
+  }
+  $('#roomCode').textContent = net.room.code;
+  $('#roomCode').classList.add('hide-code');
+  $('#roomCode').hidden = false;
+  $('#openServer').hidden = true;
+  $('#openServer').disabled = false;
+  $('#closeServer').hidden = false;
+  setStatus('시청자를 기다리는 중 (코드를 눌러서 보기)');
+}
+
+function closeServer(quiet = false) {
+  if (!net.room) return;
+  net.room.close();
+  net.room = null;
+  clearTimeout(net.helloTimer);
+  const hadViewer = net.ready;
+  net.viewer = null;
+  net.ready = false;
+  state.names.top = '';
+  render();
+  chat.setEnabled(false);
+  $('#roomCode').hidden = true;
+  $('#openServer').hidden = false;
+  $('#closeServer').hidden = true;
+  setStatus('서버가 닫혀 있어요');
+  if (hadViewer && !quiet) chat.add({ from: 'system', text: '서버를 닫았어요' });
+}
+
+function rejectViewer(conn, reason) {
+  net.room.kick(conn, { type: 'reject', reason });
+}
+
+function onViewerConnect(conn) {
+  if (net.viewer) {
+    rejectViewer(conn, '이미 다른 시청자가 들어와 있어요');
+    return;
+  }
+  net.viewer = conn;
+  net.ready = false;
+  net.chatTimes = [];
+  setStatus('시청자 확인 중…');
+  clearTimeout(net.helloTimer);
+  net.helloTimer = setTimeout(() => {
+    if (net.viewer === conn && !net.ready) rejectViewer(conn, '로그인 확인 시간이 지났어요. 다시 접속하세요');
+  }, HELLO_TIMEOUT_MS);
+}
+
+async function onViewerMessage(conn, data) {
+  if (conn !== net.viewer) return;
+  const m = P.parseViewerMessage(data);
+  if (!m) return;
+
+  if (m.type === 'hello') {
+    if (net.ready) return;
+    if (m.proto !== P.PROTO_VERSION) {
+      rejectViewer(conn, '방송인 프로그램과 버전이 달라요. 페이지를 새로고침하세요');
+      return;
+    }
+    let name;
+    if (m.guest) {
+      if (!(config.chzzk && config.chzzk.allowGuest)) {
+        rejectViewer(conn, '치지직 로그인이 필요해요');
+        return;
+      }
+      name = '게스트';
+    } else {
+      const res = await bridge.chzzkProfile(m.authCode, m.authState);
+      if (!res.ok) {
+        toast(`시청자 로그인 확인 실패: ${res.error}`);
+        if (net.viewer === conn) rejectViewer(conn, '치지직 로그인 확인에 실패했어요. 다시 로그인해 주세요');
+        return;
+      }
+      name = res.name;
+    }
+    if (net.viewer !== conn) return; // 확인하는 사이에 나감
+    clearTimeout(net.helloTimer);
+    net.ready = true;
+    state.names.top = name.slice(0, P.NAME_MAX);
+    net.room.send(conn, { type: 'welcome', name: state.names.top });
+    render(); // 상태도 같이 보냄
+    chat.setEnabled(true);
+    setStatus(`접속 중: ${state.names.top}`, true);
+    systemChat(`${state.names.top} 님이 들어왔어요`);
+    return;
+  }
+
+  if (m.type === 'chat' && net.ready) {
+    const now = Date.now();
+    net.chatTimes = net.chatTimes.filter((t) => now - t < CHAT_BURST.ms);
+    if (net.chatTimes.length >= CHAT_BURST.count) return; // 도배는 버림
+    net.chatTimes.push(now);
+    const msg = { type: 'chat', from: 'viewer', name: state.names.top, text: m.text, ts: now };
+    chat.add(msg);
+    net.room.send(conn, msg); // 시청자 화면에도 확정된 메시지로 표시
+  }
+}
+
+function onViewerLeave(conn) {
+  if (conn !== net.viewer) return;
+  clearTimeout(net.helloTimer);
+  const name = state.names.top;
+  const wasReady = net.ready;
+  net.viewer = null;
+  net.ready = false;
+  state.names.top = '';
+  render();
+  chat.setEnabled(false);
+  if (net.room) setStatus('시청자를 기다리는 중 (코드를 눌러서 보기)');
+  if (wasReady) chat.add({ from: 'system', text: `${name} 님이 나갔어요` });
+}
+
+function sendHostChat(text) {
+  if (!net.ready) return;
+  const msg = { type: 'chat', from: 'host', name: state.names.bottom || '방송인', text, ts: Date.now() };
+  chat.add({ ...msg, mine: true });
+  net.room.send(net.viewer, msg);
+}
+
+// ---------- 항목 변경 팝업 ----------
+// 저장 전까지는 draft 에서만 수정하고, [저장]을 눌러야 파일에 반영된다.
+const editor = { draft: [], selected: 0 };
+
+function initEditor() {
+  $('#editorModal').addEventListener('click', (e) => {
+    if (e.target.id === 'editorModal' || e.target.closest('[data-close]')) closeEditor();
+  });
+  $('#editCancel').addEventListener('click', closeEditor);
+  $('#editSave').addEventListener('click', saveEditor);
+
+  $('#catAdd').addEventListener('click', () => {
+    editor.draft.push({ label: '새 카테고리', file: null, items: [] });
+    editor.selected = editor.draft.length - 1;
+    renderEditor();
+    $('#catName').select();
+  });
+  $('#catDelete').addEventListener('click', () => {
+    const cat = editor.draft[editor.selected];
+    if (!cat) return;
+    if (!window.confirm(`'${cat.label}' 카테고리를 삭제할까요?`)) return;
+    editor.draft.splice(editor.selected, 1);
+    editor.selected = Math.max(0, editor.selected - 1);
+    renderEditor();
+  });
+  $('#catName').addEventListener('input', (e) => {
+    const cat = editor.draft[editor.selected];
+    if (!cat) return;
+    cat.label = e.target.value;
+    const btn = $('#catList').children[editor.selected];
+    if (btn) btn.textContent = cat.label || '(이름 없음)';
+  });
+  $('#itemAdd').addEventListener('click', () => {
+    const cat = editor.draft[editor.selected];
+    if (!cat) return;
+    cat.items.push('');
+    renderEditor();
+    const inputs = $('#itemList').querySelectorAll('input');
+    inputs[inputs.length - 1].focus();
+  });
+}
+
+async function openEditor() {
+  cancelConfirm();
+  const { categories } = await bridge.loadData();
+  editor.draft = categories.map((c) => ({ label: c.label, file: c.file, items: [...c.items] }));
+  editor.selected = 0;
+  renderEditor();
+  $('#editorModal').hidden = false;
+}
+
+function closeEditor() {
+  $('#editorModal').hidden = true;
+}
+
+function renderEditor() {
+  const catList = $('#catList');
+  catList.innerHTML = '';
+  editor.draft.forEach((cat, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'cat-item' + (i === editor.selected ? ' active' : '');
+    btn.textContent = cat.label || '(이름 없음)';
+    btn.addEventListener('click', () => { editor.selected = i; renderEditor(); });
+    catList.append(btn);
+  });
+
+  const cat = editor.draft[editor.selected];
+  const hasCat = Boolean(cat);
+  $('#catName').disabled = !hasCat;
+  $('#catDelete').disabled = !hasCat;
+  $('#itemAdd').disabled = !hasCat;
+  $('#catName').value = hasCat ? cat.label : '';
+
+  const list = $('#itemList');
+  list.innerHTML = '';
+  if (!hasCat) {
+    list.innerHTML = '<div class="acc-empty">카테고리를 추가하세요</div>';
+    return;
+  }
+  cat.items.forEach((text, i) => {
+    const row = document.createElement('div');
+    row.className = 'edit-row';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = text;
+    input.spellcheck = false;
+    input.placeholder = '항목 내용';
+    input.addEventListener('input', (e) => { cat.items[i] = e.target.value; });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') $('#itemAdd').click();
+    });
+
+    const mk = (label, title, fn, disabled) => {
+      const b = document.createElement('button');
+      b.className = 'icon-btn';
+      b.textContent = label;
+      b.title = title;
+      b.disabled = Boolean(disabled);
+      b.addEventListener('click', fn);
+      return b;
+    };
+    const move = (to) => {
+      [cat.items[i], cat.items[to]] = [cat.items[to], cat.items[i]];
+      renderEditor();
+    };
+
+    row.append(
+      input,
+      mk('↑', '위로', () => move(i - 1), i === 0),
+      mk('↓', '아래로', () => move(i + 1), i === cat.items.length - 1),
+      mk('×', '삭제', () => { cat.items.splice(i, 1); renderEditor(); }),
+    );
+    list.append(row);
+  });
+}
+
+async function saveEditor() {
+  try {
+    await bridge.saveData(editor.draft);
+    closeEditor();
+    toast('항목을 저장했어요');
+  } catch (err) {
+    console.error(err);
+    toast('저장 실패: ' + err.message);
+  }
+}
+
+// ---------- 정보 (출처) ----------
+async function openAbout() {
+  const info = await bridge.getAppInfo();
+  const credits = window.CREDITS || { images: [], fonts: [] };
+  $('#aboutName').textContent = info.name;
+  $('#aboutVersion').textContent = info.version ? `v${info.version}` : '';
+
+  const fill = (sel, rows, toParts) => {
+    const ul = $(sel);
+    ul.innerHTML = '';
+    rows.forEach((row) => {
+      const [title, detail, by] = toParts(row);
+      const li = document.createElement('li');
+      const left = document.createElement('div');
+      const t = document.createElement('b');
+      t.textContent = title;
+      left.append(t);
+      if (detail) {
+        const d = document.createElement('small');
+        d.textContent = detail;
+        left.append(d);
+      }
+      const right = document.createElement('span');
+      right.className = 'by';
+      right.textContent = by;
+      li.append(left, right);
+      ul.append(li);
+    });
+  };
+  const images = credits.images || [];
+  const fonts = credits.fonts || [];
+  fill('#aboutImages', images, (r) => [r.what, r.detail, r.by]);
+  fill('#aboutFonts', fonts, (r) => [r.name, r.detail, r.by]);
+  // 목록이 비어 있으면 제목도 숨김
+  $('#aboutImagesTitle').hidden = images.length === 0;
+  $('#aboutFontsTitle').hidden = fonts.length === 0;
+  $('#aboutModal').hidden = false;
+}
+
+function closeAbout() {
+  $('#aboutModal').hidden = true;
+}
+
+// ---------- 꾸미기 ----------
+// config.json 의 theme: { panelOpacity: 0~1 (표 불투명도), blur: 배경 흐림(px) }
+function applyTheme(theme) {
+  const root = document.documentElement.style;
+  const op = Number(theme.panelOpacity);
+  if (Number.isFinite(op)) root.setProperty('--panel-opacity', Math.min(1, Math.max(0.15, op)));
+  const blur = Number(theme.blur);
+  if (Number.isFinite(blur)) root.setProperty('--blur', `${Math.min(30, Math.max(0, blur))}px`);
+}
+
+// 꾸미기 이미지 (data/img)
+// 때려쳐.gif → [취소] 버튼 안, 초우마이.gif → [확정] 버튼 안, background.* → 배경.
+// gif 는 평소엔 첫 장면으로 멈춰 있다가, 버튼에 마우스를 올리면 처음부터 움직인다.
+// 파일이 없으면 그 자리는 숨김.
+async function applyImages() {
+  const imgs = await bridge.loadImages();
+
+  // [GIF 버튼] 확정 팝업 버튼 안 이모티콘 (지금은 꺼져 있음)
+  // 켜는 법: data/img 에 때려쳐.gif, 초우마이.gif 를 넣고
+  //          아래 4줄 주석을 풀고, renderer/index.html 의 [GIF 버튼] <img> 두 줄 주석도 같이 풀기
+  // 파일 이름을 바꾸고 싶으면 main.js 의 IMAGES 에서 바꾸면 됨
+  // await Promise.all([
+  //   setupButtonGif('#confirmNo', '#gifCancel', imgs.cancel),     // 취소 버튼 ← 때려쳐.gif
+  //   setupButtonGif('#confirmYes', '#gifConfirm', imgs.confirm),  // 확정 버튼 ← 초우마이.gif
+  // ]);
+
+  document.body.style.backgroundImage = imgs.background ? `url("${imgs.background}")` : '';
+  document.body.classList.toggle('has-bg', Boolean(imgs.background));
+}
+
+const gifState = new Map(); // 버튼 selector -> { still, blob, url }
+
+async function setupButtonGif(btnSel, imgSel, dataUrl) {
+  const btn = $(btnSel);
+  const img = $(imgSel);
+  const prev = gifState.get(btnSel);
+  if (prev && prev.url) URL.revokeObjectURL(prev.url);
+
+  if (!dataUrl) {
+    gifState.delete(btnSel);
+    img.removeAttribute('src');
+    img.hidden = true;
+    return;
+  }
+
+  // 첫 장면을 정지 이미지로 만들기
+  const still = await new Promise((resolve) => {
+    const probe = new Image();
+    probe.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = probe.naturalWidth;
+      c.height = probe.naturalHeight;
+      c.getContext('2d').drawImage(probe, 0, 0);
+      resolve(c.toDataURL('image/png'));
+    };
+    probe.onerror = () => resolve(dataUrl);
+    probe.src = dataUrl;
+  });
+  const blob = await (await fetch(dataUrl)).blob();
+  const st = { still, blob, url: null };
+  gifState.set(btnSel, st);
+  img.src = still;
+  img.hidden = false;
+
+  if (!btn.dataset.gifBound) {
+    btn.dataset.gifBound = '1';
+    const play = () => {
+      const cur = gifState.get(btnSel);
+      if (!cur) return;
+      if (cur.url) URL.revokeObjectURL(cur.url);
+      cur.url = URL.createObjectURL(cur.blob); // 새 주소라서 항상 첫 장면부터 재생
+      img.src = cur.url;
+      btn.classList.add('playing');
+    };
+    const stop = () => {
+      const cur = gifState.get(btnSel);
+      if (!cur) return;
+      img.src = cur.still;
+      if (cur.url) { URL.revokeObjectURL(cur.url); cur.url = null; }
+      btn.classList.remove('playing');
+    };
+    btn.addEventListener('mouseenter', play);
+    btn.addEventListener('focus', play);
+    btn.addEventListener('mouseleave', stop);
+    btn.addEventListener('blur', stop);
+  }
+}
+
+// ---------- 체크 & 확정 ----------
+// [체크] 버튼 기능을 연결하면 양쪽 체크가 모두 켜졌을 때 openConfirm() 을 부름
+// eslint-disable-next-line no-unused-vars
+function openConfirm() {
+  const safe = state.names.top.replace(/[\\/:*?"<>|\r\n\t]/g, '').trim() || '협상';
+  $('#confirmFile').textContent = `${safe}_${today()}.png 로 저장됩니다`;
+  $('#confirmModal').hidden = false;
+}
+
+// 확정 팝업에서 [취소] (또는 Esc): 마지막에 누른 체크를 다시 해제
+function cancelConfirm() {
+  if ($('#confirmModal').hidden) return;
+  closeConfirm();
+  const side = ui.lastChecked;
+  if (side && state.checks[side]) {
+    state.checks[side] = false;
+    render();
+  }
+}
+
+function closeConfirm() {
+  $('#confirmModal').hidden = true;
+}
+
+async function confirmAndSave() {
+  closeConfirm();
+  document.body.classList.add('capturing'); // 전체 삭제 버튼 등 저장 이미지에 안 나올 것 숨김
+  // 팝업이 화면에서 사라진 뒤에 캡처되도록 두 프레임 기다림
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  const r = $('#board').getBoundingClientRect();
+  const rect = { x: r.left, y: r.top, width: r.width, height: r.height };
+  try {
+    const { file } = await bridge.saveCapture(rect, state.names.top.trim());
+    toast(`저장됨: ${file}`);
+  } catch (err) {
+    console.error(err);
+    toast('저장 실패: ' + err.message);
+  } finally {
+    document.body.classList.remove('capturing');
+  }
+}
+
+function today() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3000);
+}
+
+init();

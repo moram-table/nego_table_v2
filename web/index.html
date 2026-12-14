@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1200" />
+  <meta name="referrer" content="no-referrer" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https: wss: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*; font-src 'self'; style-src 'self' 'unsafe-inline'" />
+  <title>협상 테이블 참여하기</title>
+  <link rel="stylesheet" href="fonts/jua.css" />
+  <link rel="stylesheet" href="fonts/gowun-dodum.css" />
+  <link rel="stylesheet" href="shared/style.css" />
+  <link rel="stylesheet" href="viewer.css" />
+</head>
+<body>
+  <!-- 협상 표 (위 = 내 칸, 아래 = 방송인 칸). 내용은 shared/board.js 가 그림 -->
+  <main id="board" class="board"></main>
+
+  <aside class="side">
+    <section class="card conn">
+      <div class="card-head">협상 테이블 참여</div>
+
+      <!-- 접속 전 -->
+      <form id="joinForm" class="conn-body">
+        <label class="join-label" for="codeInput">방송인이 알려준 코드 4자리</label>
+        <input id="codeInput" class="code-input" type="text" inputmode="numeric" pattern="[0-9]*"
+               maxlength="4" autocomplete="off" placeholder="0000" />
+        <button id="joinBtn" class="btn primary" type="submit">치지직 로그인하고 접속</button>
+        <div id="joinStatus" class="conn-status"></div>
+      </form>
+
+      <!-- 접속 후 -->
+      <div id="inRoom" class="conn-body" hidden>
+        <div class="conn-status ok" id="roomStatus">접속했어요</div>
+        <div class="conn-row"><button id="leaveBtn" class="btn">나가기</button></div>
+      </div>
+    </section>
+    <section id="chat" class="card chat"></section>
+  </aside>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="config.js"></script>
+  <script src="shared/protocol.js"></script>
+  <script src="vendor/peerjs.min.js"></script>
+  <script src="shared/net.js"></script>
+  <script src="shared/board.js"></script>
+  <script src="shared/chat.js"></script>
+  <script src="viewer.js"></script>
+</body>
+</html>

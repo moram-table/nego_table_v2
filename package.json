@@ -1,0 +1,59 @@
+{
+  "name": "nego_table_v2",
+  "version": "2.0.0",
+  "description": "개인방송용 협상 테이블 (방송인 exe + 시청자 웹 실시간 버전)",
+  "author": "nego",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win",
+    "test": "node --test test/*.test.js",
+    "e2e": "python3 test/e2e.py"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^26.18.0",
+    "peer": "^1.0.2"
+  },
+  "build": {
+    "appId": "com.nego.table.v2",
+    "productName": "nego_table",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "chzzk.js",
+      "renderer/**/*",
+      "web/shared/**/*",
+      "web/fonts/**/*",
+      "web/vendor/**/*",
+      "data/img/icon/모람님.png"
+    ],
+    "extraResources": [
+      {
+        "from": "data",
+        "to": "default-data",
+        "filter": [
+          "**/*",
+          "!secret.json"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "data/img/icon/모람님.png"
+    },
+    "portable": {
+      "artifactName": "nego_table_host.exe"
+    }
+  }
+}

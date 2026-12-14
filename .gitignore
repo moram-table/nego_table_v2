@@ -1,0 +1,7 @@
+node_modules/
+dist/
+captures/
+# 치지직 Client Secret (절대 올리지 않기)
+data/secret.json
+test/shots/
+__pycache__/
