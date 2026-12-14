@@ -15,7 +15,7 @@ const bridge = window.api || {
     ],
   }),
   saveData: async () => ({ ok: true }),
-  saveCapture: async (rect, name) => ({ file: `(미리보기) ${name}.png` }),
+  saveCapture: async (rect, name, log) => ({ file: `(미리보기) ${name}.png`, logFile: log ? `(미리보기) ${name}.txt` : null }),
   loadImages: async () => ({ cancel: null, confirm: null, background: null }),
   chzzkProfile: async () => ({ ok: true, name: '미리보기시청자' }),
   onEditItems: () => {},
@@ -47,6 +47,14 @@ let board;
 let chat;
 let picker;
 let confirmBox;
+// 협상 확정 때 같이 저장할 채팅 기록 (새 시청자가 들어오면 비움)
+let chatLog = [];
+
+// 채팅창에 표시 + 기록
+function showChat(msg) {
+  chat.add(msg);
+  chatLog.push({ from: msg.from, name: msg.name || '', text: msg.text, ts: msg.ts || Date.now() });
+}
 
 // ---------- 초기화 ----------
 async function init() {
@@ -162,7 +170,7 @@ function setStatus(text, ok = false) {
 
 function systemChat(text) {
   const msg = { type: 'chat', from: 'system', name: '', text, ts: Date.now() };
-  chat.add(msg);
+  showChat(msg);
   if (net.room && net.viewer && net.ready) net.room.send(net.viewer, msg);
 }
 
@@ -209,7 +217,7 @@ function closeServer(quiet = false) {
   $('#openServer').hidden = false;
   $('#closeServer').hidden = true;
   setStatus('서버가 닫혀 있어요');
-  if (hadViewer && !quiet) chat.add({ from: 'system', text: '서버를 닫았어요' });
+  if (hadViewer && !quiet) showChat({ from: 'system', text: '서버를 닫았어요' });
 }
 
 // 시청자가 나가면 시청자 칸(이름·항목)을 비우고 체크·확인 팝업도 풀기
@@ -275,6 +283,9 @@ async function onViewerMessage(conn, data) {
     render(); // 상태도 같이 보냄
     chat.setEnabled(true);
     setStatus(`접속 중: ${state.names.top}`, true);
+    // 새 사람이 들어오면 이전 채팅은 지우고 새로 시작
+    chat.clear();
+    chatLog = [];
     systemChat(`${state.names.top} 님이 들어왔어요`);
     return;
   }
@@ -295,7 +306,7 @@ async function onViewerMessage(conn, data) {
     if (net.chatTimes.length >= CHAT_BURST.count) return; // 도배는 버림
     net.chatTimes.push(now);
     const msg = { type: 'chat', from: 'viewer', name: state.names.top, text: m.text, ts: now };
-    chat.add(msg);
+    showChat(msg);
     net.room.send(conn, msg); // 시청자 화면에도 확정된 메시지로 표시
   }
 }
@@ -311,13 +322,13 @@ function onViewerLeave(conn) {
   render();
   chat.setEnabled(false);
   if (net.room) setStatus('시청자를 기다리는 중 (코드를 눌러서 보기)');
-  if (wasReady) chat.add({ from: 'system', text: `${name} 님이 나갔어요` });
+  if (wasReady) showChat({ from: 'system', text: `${name} 님이 나갔어요` });
 }
 
 function sendHostChat(text) {
   if (!net.ready) return;
   const msg = { type: 'chat', from: 'host', name: state.names.bottom || '방송인', text, ts: Date.now() };
-  chat.add({ ...msg, mine: true });
+  showChat({ ...msg, mine: true });
   net.room.send(net.viewer, msg);
 }
 
@@ -598,9 +609,10 @@ async function saveDeal() {
   const rect = { x: r.left, y: r.top, width: r.width, height: r.height };
   let result;
   try {
-    const { file } = await bridge.saveCapture(rect, state.names.top.trim());
-    toast(`저장됨: ${file}`);
-    result = { type: 'saved', ok: true, text: '협상이 확정돼서 방송인 PC 에 이미지로 저장됐어요' };
+    const log = { names: state.names, items: state.items, lines: chatLog };
+    const { file, logFile } = await bridge.saveCapture(rect, state.names.top.trim(), log);
+    toast(logFile ? `저장됨: ${file} (+ 채팅 기록 .txt)` : `저장됨: ${file}`);
+    result = { type: 'saved', ok: true, text: '협상이 확정돼서 방송인 PC 에 이미지와 채팅 기록이 저장됐어요' };
   } catch (err) {
     console.error(err);
     toast('저장 실패: ' + err.message);

@@ -190,6 +190,16 @@ button { font-family: inherit; color: inherit; }
   color: var(--brown);
 }
 .counter button:hover { background: rgba(201, 139, 78, .18); }
+.cnt-ico {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.counter span { line-height: 1; padding-top: 2px; } /* 숫자도 세로 가운데 */
 .counter span {
   border-left: 2px dashed var(--brown-soft);
   border-right: 2px dashed var(--brown-soft);

@@ -111,8 +111,10 @@ def main():
             expect(host.locator(f'{TOP} .row')).to_have_count(1)
             expect(host.locator(f'{TOP} .row .count')).to_have_text('× 1')
             expect(viewer.locator(f'{TOP} .row .counter span')).to_have_text('1')  # 내 칸은 카운터
-            viewer.click(f'{TOP} .row .counter button >> text=+')
+            viewer.locator(f'{TOP} .row .counter').screenshot(path=f'{SHOTS}/counter_1.png')
+            viewer.click(f'{TOP} .row .counter button[data-kind="plus"]')
             expect(host.locator(f'{TOP} .row .count')).to_have_text('× 2')
+            viewer.locator(f'{TOP} .row .counter').screenshot(path=f'{SHOTS}/counter_2.png')
             btn(host, 'bottom', 'add')
             host.click('.acc-head >> text=심판')
             host.click('.acc-item >> text=융화재료 200개 역훈지주기')
@@ -138,7 +140,7 @@ def main():
             # 5-3) 체크 후 항목이 바뀌면 체크 해제
             btn(viewer, 'top', 'check')
             expect(host.locator('.bar[data-side="top"] .bar-btn.check')).to_have_class('bar-btn check on')
-            host.click(f'{BOT} .row .counter button >> text=+')
+            host.click(f'{BOT} .row .counter button[data-kind="plus"]')
             expect(host.locator('.bar[data-side="top"] .bar-btn.check')).to_have_class('bar-btn check')
             print('OK 항목 바뀌면 체크 해제')
 
@@ -203,6 +205,11 @@ def main():
             g.click('#joinBtn')
             expect(g.locator('#inRoom')).to_be_visible(timeout=15000)
             expect(host.locator('.bar[data-side="top"] .name')).to_have_text('게스트')
+            # 새 사람이 들어오면 이전 채팅은 지워지고 입장 메시지만
+            expect(host.locator('.chat-msg')).to_have_count(1)
+            expect(host.locator('.chat-msg')).to_contain_text('게스트 님이 들어왔어요')
+            expect(g.locator('.chat-msg')).to_have_count(1)
+            print('OK 새 시청자 → 채팅 초기화')
             g.screenshot(path=f'{SHOTS}/4_viewer_guest.png')
             host.click('#closeServer')
             expect(g.locator('#joinForm')).to_be_visible(timeout=15000)

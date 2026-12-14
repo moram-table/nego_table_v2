@@ -1,0 +1,50 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { formatChatLog, uniqueBase } = require('../chatlog.js');
+
+test('채팅 로그 글: 제목·확정 항목·채팅 줄', () => {
+  const text = formatChatLog({
+    savedAt: new Date(2026, 11, 14, 21, 5, 9),
+    names: { top: '모람팬', bottom: '이게모람' },
+    items: { top: [{ label: '생기 2.1', count: 2 }], bottom: [] },
+    lines: [
+      { from: 'system', text: '모람팬 님이 들어왔어요', ts: new Date(2026, 11, 14, 21, 0, 1).getTime() },
+      { from: 'viewer', name: '모람팬', text: '안녕하세요', ts: new Date(2026, 11, 14, 21, 0, 5).getTime() },
+      { from: 'host', name: '이게모람', text: '어서오세요', ts: new Date(2026, 11, 14, 21, 1, 0).getTime() },
+    ],
+  });
+  assert.strictEqual(text, [
+    '협상 테이블 채팅 기록',
+    '저장: 2026-12-14 21:05:09',
+    '시청자: 모람팬 / 방송인: 이게모람',
+    '',
+    '[확정 항목]',
+    '모람팬: 생기 2.1 × 2',
+    '이게모람: (없음)',
+    '',
+    '[채팅]',
+    '[21:00:01] * 모람팬 님이 들어왔어요',
+    '[21:00:05] 모람팬: 안녕하세요',
+    '[21:01:00] 이게모람: 어서오세요',
+    '',
+  ].join('\r\n'));
+});
+
+test('채팅이 없으면 (채팅 없음)', () => {
+  const text = formatChatLog({
+    savedAt: new Date(2026, 0, 1), names: { top: '', bottom: 'b' }, items: { top: [], bottom: [] }, lines: [],
+  });
+  assert.match(text, /\[채팅\]\r\n\(채팅 없음\)/);
+});
+
+test('이미지·로그 파일 이름: 둘 다 없는 번호를 같이 씀', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nego-'));
+  assert.strictEqual(uniqueBase(dir, 'a'), path.join(dir, 'a'));
+  fs.writeFileSync(path.join(dir, 'a.png'), '');
+  assert.strictEqual(uniqueBase(dir, 'a'), path.join(dir, 'a_2'));
+  fs.writeFileSync(path.join(dir, 'a_2.txt'), ''); // 로그만 있어도 건너뜀
+  assert.strictEqual(uniqueBase(dir, 'a'), path.join(dir, 'a_3'));
+});

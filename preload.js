@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('api', {
   loadImages: () => ipcRenderer.invoke('images:load'),
   saveData: (categories) => ipcRenderer.invoke('data:save', categories),
   chzzkProfile: (code, state) => ipcRenderer.invoke('chzzk:profile', { code, state }),
-  saveCapture: (rect, name) => ipcRenderer.invoke('capture:save', { rect, name }),
+  saveCapture: (rect, name, log) => ipcRenderer.invoke('capture:save', { rect, name, log }),
   onEditItems: (callback) => ipcRenderer.on('menu:editItems', () => callback()),
   onReloadImages: (callback) => ipcRenderer.on('app:reloadImages', () => callback()),
   onToast: (callback) => ipcRenderer.on('app:toast', (_e, msg) => callback(msg)),

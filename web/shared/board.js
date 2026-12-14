@@ -48,18 +48,27 @@
     return wrap;
   }
 
+  // 카운터 버튼 아이콘: 세 개 모두 같은 선 굵기·크기, 가운데 정렬 (글자 대신 그림이라 글꼴 영향 없음)
+  const SMALL = {
+    plus: '<svg class="cnt-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>',
+    minus: '<svg class="cnt-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>',
+    del: '<svg class="cnt-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5v19M2.5 12h19" transform="rotate(45 12 12)" /></svg>', // 돌리면 작아 보여서 조금 길게
+  };
+
   // 내 칸 항목: v1 처럼 [× 또는 −] [개수] [+]
   function counter(side, index, count, onCount) {
     const box = document.createElement('div');
     box.className = 'counter';
     const minus = document.createElement('button');
-    minus.textContent = count === 1 ? '×' : '−';
+    minus.innerHTML = count === 1 ? SMALL.del : SMALL.minus;
+    minus.dataset.kind = count === 1 ? 'del' : 'minus';
     minus.title = count === 1 ? '삭제' : '하나 빼기';
     minus.addEventListener('click', () => onCount && onCount(side, index, -1));
     const num = document.createElement('span');
     num.textContent = count;
     const plus = document.createElement('button');
-    plus.textContent = '+';
+    plus.innerHTML = SMALL.plus;
+    plus.dataset.kind = 'plus';
     plus.title = '하나 더하기';
     plus.addEventListener('click', () => onCount && onCount(side, index, 1));
     box.append(minus, num, plus);

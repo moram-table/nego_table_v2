@@ -25,6 +25,7 @@
       "main.js",
       "preload.js",
       "chzzk.js",
+      "chatlog.js",
       "renderer/**/*",
       "web/shared/**/*",
       "web/fonts/**/*",

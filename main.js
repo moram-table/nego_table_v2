@@ -4,6 +4,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const fs = require('fs');
 const { fetchChzzkProfile } = require('./chzzk');
+const { formatChatLog, uniqueBase } = require('./chatlog');
 
 const ROOT = __dirname; // 앱 코드 위치 (exe 안에서는 읽기 전용)
 const ICON_FILE = path.join(ROOT, 'data', 'img', 'icon', '모람님.png');
@@ -113,17 +114,6 @@ function todayString() {
 function sanitize(name) {
   const cleaned = String(name || '').replace(/[\\/:*?"<>|\r\n\t]/g, '').trim();
   return cleaned || '협상';
-}
-
-// 같은 이름이 있으면 _2, _3 ... 을 붙여 덮어쓰기 방지
-function uniquePath(dir, base) {
-  let file = path.join(dir, `${base}.png`);
-  let i = 2;
-  while (fs.existsSync(file)) {
-    file = path.join(dir, `${base}_${i}.png`);
-    i += 1;
-  }
-  return file;
 }
 
 // 저장 폴더: config.json 의 saveDir (절대경로 또는 exe 기준 상대경로)
@@ -319,17 +309,31 @@ ipcMain.handle('data:save', (event, categories) => {
   return { ok: true };
 });
 
-// 렌더러가 넘겨준 영역(rect)을 캡처해 PNG로 저장
-ipcMain.handle('capture:save', async (event, { rect, name }) => {
+// 렌더러가 넘겨준 영역(rect)을 캡처해 PNG 로 저장 + 같은 이름의 .txt 로 채팅 기록 저장
+// 파일 이름: 시청자이름_YYYY-MM-DD.png / .txt (같은 이름이 있으면 _2, _3 …)
+ipcMain.handle('capture:save', async (event, { rect, name, log }) => {
   const image = await win.webContents.capturePage({
     x: Math.floor(rect.x),
     y: Math.floor(rect.y),
     width: Math.ceil(rect.width),
     height: Math.ceil(rect.height),
   });
-  const file = uniquePath(captureDir(), `${sanitize(name)}_${todayString()}`);
+  const base = uniqueBase(captureDir(), `${sanitize(name)}_${todayString()}`);
+  const file = `${base}.png`;
   fs.writeFileSync(file, image.toPNG());
-  return { file };
+
+  let logFile = null;
+  if (log) {
+    try {
+      logFile = `${base}.txt`;
+      // 앞의 \ufeff: 오래된 메모장에서도 한글이 깨지지 않게
+      fs.writeFileSync(logFile, '\ufeff' + formatChatLog({ ...log, savedAt: new Date() }), 'utf8');
+    } catch (err) {
+      console.error('[capture] 채팅 기록 저장 실패:', err.message);
+      logFile = null;
+    }
+  }
+  return { file, logFile };
 });
 
 app.whenReady().then(startApp);

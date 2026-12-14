@@ -140,6 +140,7 @@
     const m = P.parseHostMessage(data);
     if (!m) return;
     if (m.type === 'welcome') {
+      chat.clear(); // 새로 들어오면 이전 채팅은 지움
       setBusy(false);
       showJoined(true);
       $('#roomStatus').textContent = `${m.name} 님으로 접속했어요`;
