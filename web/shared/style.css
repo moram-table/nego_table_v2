@@ -601,15 +601,16 @@ body.capturing .clear-btn { display: none !important; } /* 저장 이미지에�
   word-break: break-word;
   cursor: text;
 }
-.chat-input:empty::before { 
+/* 안내 글은 한 줄로 (조금 작게, 넘치면 … 으로) */
+.chat-input:empty::before {
   content: attr(data-placeholder);
-    display: block;
-    font-size: 14px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: rgba(74, 46, 26, .45);
-    pointer-events: none;
+  display: block;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: rgba(74, 46, 26, .45);
+  pointer-events: none;
 }
 .chat-input.disabled { opacity: .6; cursor: default; }
 .input-emote { width: 24px; height: 24px; object-fit: contain; vertical-align: middle; margin: 0 1px; }

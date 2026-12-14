@@ -76,9 +76,11 @@ let chatLog = [];
 let emotes = [];
 
 // 채팅창에 표시 + 기록
+// msg: { from, name, parts } (안내 글은 text 로 줘도 됨)
 function showChat(msg) {
-  chat.add(msg);
-  chatLog.push({ from: msg.from, name: msg.name || '', text: msg.text || '', emotes: msg.emotes || [], ts: msg.ts || Date.now() });
+  const parts = msg.parts || [msg.text || ''];
+  chat.add({ ...msg, parts });
+  chatLog.push({ from: msg.from, name: msg.name || '', parts, ts: msg.ts || Date.now() });
 }
 
 // ---------- 이모티콘 ----------
@@ -108,7 +110,14 @@ async function loadEmotes() {
 }
 
 // 아는 이모티콘만 남김
-const knownEmotes = (list) => (list || []).filter((n) => emotes.some((e) => e.name === n));
+// 채팅 내용에서 모르는 이모티콘은 빼고 다시 정리 (비면 null)
+const keepKnownEmotes = (parts) => P.normalizeParts(parts.filter((p) => typeof p === 'string' || emotes.some((e) => e.name === p.e)));
+
+// 글자만 있는 '!추가 내용' 이면 명령, 아니면 null
+function chatCommand(parts) {
+  const text = P.chatOnlyText(parts);
+  return text === null ? null : P.parseChatCommand(text);
+}
 
 // 시청자에게 이모티콘 목록 + 그림을 보냄 (그림은 잘게 나눠서, 연결이 멈추지 않게 조금씩)
 async function sendEmotesToViewer(conn) {
@@ -240,7 +249,7 @@ function setStatus(text, ok = false) {
 }
 
 function systemChat(text) {
-  const msg = { type: 'chat', from: 'system', name: '', text, ts: Date.now() };
+  const msg = { type: 'chat', from: 'system', name: '', parts: [text], ts: Date.now() };
   showChat(msg);
   if (net.room && net.viewer && net.ready) net.room.send(net.viewer, msg);
 }
@@ -375,11 +384,11 @@ async function onViewerMessage(conn, data) {
     net.chatTimes = net.chatTimes.filter((t) => now - t < CHAT_BURST.ms);
     if (net.chatTimes.length >= CHAT_BURST.count) return; // 도배는 버림
     net.chatTimes.push(now);
-    const cmd = m.emotes.length ? null : P.parseChatCommand(m.text);
+    const cmd = chatCommand(m.parts);
     if (cmd) { runChatCommand('top', cmd); return; }
-    const picked = knownEmotes(m.emotes);
-    if (!m.text && !picked.length) return;
-    const msg = { type: 'chat', from: 'viewer', name: state.names.top, text: m.text, emotes: picked, ts: now };
+    const parts = keepKnownEmotes(m.parts);
+    if (!parts) return;
+    const msg = { type: 'chat', from: 'viewer', name: state.names.top, parts, ts: now };
     showChat(msg);
     net.room.send(conn, msg); // 시청자 화면에도 확정된 메시지로 표시
   }
@@ -410,11 +419,13 @@ async function runChatCommand(side, cmd) {
   systemChat(`${who} 님이 '${cmd.label}' 추가`);
 }
 
-function sendHostChat(text, picked = []) {
-  const cmd = picked.length ? null : P.parseChatCommand(text);
+function sendHostChat(rawParts) {
+  const cmd = chatCommand(rawParts);
   if (cmd) { runChatCommand('bottom', cmd); return; } // 시청자가 없어도 쓸 수 있음
   if (!net.ready) { toast('시청자가 들어오면 채팅할 수 있어요 (!추가 는 지금도 가능)'); return; }
-  const msg = { type: 'chat', from: 'host', name: state.names.bottom || '방송인', text, emotes: knownEmotes(picked), ts: Date.now() };
+  const parts = keepKnownEmotes(rawParts);
+  if (!parts) return;
+  const msg = { type: 'chat', from: 'host', name: state.names.bottom || '방송인', parts, ts: Date.now() };
   showChat({ ...msg, mine: true });
   net.room.send(net.viewer, msg);
 }

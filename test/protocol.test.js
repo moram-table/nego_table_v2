@@ -36,8 +36,8 @@ test('시청자 → 방송인 메시지 검사', () => {
     { type: 'hello', proto: 1, authCode: 'c', authState: 's', guest: false });
   assert.deepStrictEqual(P.parseViewerMessage({ type: 'hello', proto: 1, guest: true }),
     { type: 'hello', proto: 1, authCode: '', authState: '', guest: true });
-  assert.deepStrictEqual(P.parseViewerMessage({ type: 'chat', text: ' 하이 ' }), { type: 'chat', text: '하이', emotes: [] });
-  assert.strictEqual(P.parseViewerMessage({ type: 'chat', text: '  ' }), null);
+  assert.deepStrictEqual(P.parseViewerMessage({ type: 'chat', parts: [' 하이 '] }), { type: 'chat', parts: ['하이'] });
+  assert.strictEqual(P.parseViewerMessage({ type: 'chat', parts: ['  '] }), null);
   assert.strictEqual(P.parseViewerMessage({ type: 'state', state: {} }), null); // 시청자는 상태를 못 보냄
   assert.strictEqual(P.parseViewerMessage('hello'), null);
   assert.strictEqual(P.parseViewerMessage(null), null);
@@ -51,9 +51,9 @@ test('방송인 → 시청자 메시지 검사', () => {
   assert.deepStrictEqual(P.parseHostMessage({ type: 'welcome', name: '닉' }), { type: 'welcome', name: '닉' });
   assert.deepStrictEqual(P.parseHostMessage({ type: 'reject', reason: '꽉 찼어요' }), { type: 'reject', reason: '꽉 찼어요' });
   assert.deepStrictEqual(
-    P.parseHostMessage({ type: 'chat', from: 'viewer', name: '닉', text: '안녕', ts: 5 }),
-    { type: 'chat', from: 'viewer', name: '닉', text: '안녕', emotes: [], ts: 5 });
-  assert.strictEqual(P.parseHostMessage({ type: 'chat', from: 'hacker', name: 'x', text: 'y', ts: 1 }), null);
+    P.parseHostMessage({ type: 'chat', from: 'viewer', name: '닉', parts: ['안녕'], ts: 5 }),
+    { type: 'chat', from: 'viewer', name: '닉', parts: ['안녕'], ts: 5 });
+  assert.strictEqual(P.parseHostMessage({ type: 'chat', from: 'hacker', name: 'x', parts: ['y'], ts: 1 }), null);
   assert.strictEqual(P.parseHostMessage({ type: 'nope' }), null);
 });
 
@@ -203,16 +203,30 @@ test('clear 메시지 검사', () => {
 });
 
 // ---------- 이모티콘 ----------
-test('채팅에 이모티콘: 글 없이 이모티콘만도 가능, 최대 10개', () => {
-  assert.deepStrictEqual(P.parseViewerMessage({ type: 'chat', text: '', emotes: ['뺙', '초코우유'] }),
-    { type: 'chat', text: '', emotes: ['뺙', '초코우유'] });
-  assert.deepStrictEqual(P.parseViewerMessage({ type: 'chat', text: '안녕' }), { type: 'chat', text: '안녕', emotes: [] });
-  assert.strictEqual(P.parseViewerMessage({ type: 'chat', text: '', emotes: [] }), null);
-  assert.strictEqual(P.parseViewerMessage({ type: 'chat', text: 'x', emotes: ['../a'] }), null); // 이상한 이름
-  assert.strictEqual(P.parseViewerMessage({ type: 'chat', text: 'x', emotes: 'a' }), null);
-  assert.strictEqual(P.parseViewerMessage({ type: 'chat', text: '', emotes: Array(11).fill('뺙') }), null);
-  assert.deepStrictEqual(P.parseHostMessage({ type: 'chat', from: 'viewer', name: '닉', text: '', emotes: ['뺙'], ts: 1 }),
-    { type: 'chat', from: 'viewer', name: '닉', text: '', emotes: ['뺙'], ts: 1 });
+test('채팅: 글자와 이모티콘을 순서대로 섞음', () => {
+  const E = (e) => ({ e });
+  assert.deepStrictEqual(P.parseViewerMessage({ type: 'chat', parts: ['11 ', E('톨톨_때려쳐'), ' 진짜'] }),
+    { type: 'chat', parts: ['11 ', E('톨톨_때려쳐'), ' 진짜'] });
+  // 이모티콘만
+  assert.deepStrictEqual(P.parseViewerMessage({ type: 'chat', parts: [E('뺙'), E('뺙')] }), { type: 'chat', parts: [E('뺙'), E('뺙')] });
+  // 앞뒤 공백 정리, 빈 글자 조각 제거, 붙은 글자 조각 합침
+  assert.deepStrictEqual(P.parseViewerMessage({ type: 'chat', parts: ['  ', 'a', 'b ', E('뺙'), '', '  '] }),
+    { type: 'chat', parts: ['ab ', E('뺙')] });
+  assert.strictEqual(P.parseViewerMessage({ type: 'chat', parts: [] }), null);
+  assert.strictEqual(P.parseViewerMessage({ type: 'chat', parts: ['x', E('../a')] }), null); // 이상한 이름
+  assert.strictEqual(P.parseViewerMessage({ type: 'chat', parts: 'x' }), null);
+  assert.strictEqual(P.parseViewerMessage({ type: 'chat', parts: [{ e: '뺙', x: '<b>' }, 3] }), null);
+  assert.strictEqual(P.parseViewerMessage({ type: 'chat', parts: Array(11).fill(E('뺙')) }), null); // 11개
+  // 글자는 모두 합쳐 200자까지
+  const long = P.parseViewerMessage({ type: 'chat', parts: ['가'.repeat(150), E('뺙'), '나'.repeat(150)] });
+  assert.strictEqual(P.chatPlainText(long.parts).replace('[뺙]', '').length, 200);
+});
+
+test('채팅 글자만 꺼내기 (명령·기록용)', () => {
+  assert.strictEqual(P.chatPlainText(['11 ', { e: '때려쳐' }, ' 진짜']), '11 [때려쳐] 진짜');
+  assert.strictEqual(P.chatPlainText(['!추가 할모람']), '!추가 할모람');
+  assert.strictEqual(P.chatOnlyText(['!추가 할모람']), '!추가 할모람');
+  assert.strictEqual(P.chatOnlyText(['a', { e: '뺙' }]), null); // 이모티콘이 섞이면 명령 아님
 });
 
 test('이모티콘 이름 규칙', () => {
