@@ -16,3 +16,16 @@ html, body { min-width: 1100px; min-height: 640px; }
 .code-input:focus { border-color: var(--caramel); }
 .code-input::placeholder { color: rgba(74, 46, 26, .2); }
 .conn-status.err { color: #c0533a; }
+
+/* 오른쪽 위 [출처] 버튼 */
+.card-head { display: flex; align-items: center; justify-content: space-between; }
+.head-link {
+  border: 1.5px solid rgba(255, 248, 236, .7);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cream);
+  padding: 1px 10px;
+  font: 13px var(--font-title);
+  cursor: pointer;
+}
+.head-link:hover { background: rgba(255, 248, 236, .2); }

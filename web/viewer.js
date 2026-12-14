@@ -195,11 +195,50 @@
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    $('#aboutModal').hidden = true;
     if (confirmBox.isOpen()) act({ op: 'confirm', yes: false }); // Esc = 거절
     picker.close();
   });
   codeInput.addEventListener('input', () => { codeInput.value = codeInput.value.replace(/\D/g, '').slice(0, 4); });
   $('#leaveBtn').addEventListener('click', () => { rejectReason = '방에서 나왔어요'; if (conn) conn.close(); });
+
+  // ---------- 출처 (shared/credits.js) ----------
+  function openCredits() {
+    const credits = window.CREDITS || { images: [], fonts: [] };
+    const fill = (sel, rows, toParts) => {
+      const ul = $(sel);
+      ul.innerHTML = '';
+      rows.forEach((row) => {
+        const [title, detail, by] = toParts(row);
+        const li = document.createElement('li');
+        const left = document.createElement('div');
+        const t = document.createElement('b');
+        t.textContent = title;
+        left.append(t);
+        if (detail) {
+          const d = document.createElement('small');
+          d.textContent = detail;
+          left.append(d);
+        }
+        const right = document.createElement('span');
+        right.className = 'by';
+        right.textContent = by;
+        li.append(left, right);
+        ul.append(li);
+      });
+    };
+    const images = credits.images || [];
+    const fonts = credits.fonts || [];
+    fill('#aboutImages', images, (r) => [r.what, r.detail, r.by]);
+    fill('#aboutFonts', fonts, (r) => [r.name, r.detail, r.by]);
+    $('#aboutImagesTitle').hidden = images.length === 0;
+    $('#aboutFontsTitle').hidden = fonts.length === 0;
+    $('#aboutModal').hidden = false;
+  }
+  $('#creditsBtn').addEventListener('click', openCredits);
+  $('#aboutModal').addEventListener('click', (e) => {
+    if (e.target.id === 'aboutModal' || e.target.closest('[data-close]')) $('#aboutModal').hidden = true;
+  });
 
   let toastTimer;
   function toast(msg) {

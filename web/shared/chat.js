@@ -175,7 +175,7 @@
       }
       if (msg.text) line.append(document.createTextNode(msg.text));
       if (msg.emotes && msg.emotes.length) {
-        const box = document.createElement('div');
+        const box = document.createElement('span'); // 글자와 같은 줄에 이어서
         box.className = 'chat-emotes';
         msg.emotes.forEach((name) => box.append(emoteImg(name, 'chat-emote')));
         line.append(box);

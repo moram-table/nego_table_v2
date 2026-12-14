@@ -60,6 +60,17 @@ def main():
             host.screenshot(path=f'{SHOTS}/1_host_open.png')
             print('방 코드:', code)
 
+            # 1-1) 시청자 웹 [출처]
+            cred = page(VIEWER_URL)
+            cred.click('#creditsBtn')
+            expect(cred.locator('#aboutModal')).to_be_visible()
+            expect(cred.locator('#aboutImages')).to_contain_text('메주 작가')
+            cred.screenshot(path=f'{SHOTS}/14_viewer_credits.png')
+            cred.keyboard.press('Escape')
+            expect(cred.locator('#aboutModal')).to_be_hidden()
+            cred.context.close()
+            print('OK 시청자 출처')
+
             # 2) 잘못된 코드 → 방을 찾을 수 없음
             lost = page(VIEWER_URL + '&guest=1')
             lost.fill('#codeInput', '0000' if code != '0000' else '1111')

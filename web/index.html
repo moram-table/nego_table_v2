@@ -1,15 +1,16 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
+  <!-- 파일 주소 뒤 ?v=… : 배포할 때 커밋 번호로 바뀜 → 시청자 브라우저가 예전 파일을 쓰지 않게 (.github/workflows/pages.yml) -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=1200" />
   <meta name="referrer" content="no-referrer" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; connect-src 'self' https: wss: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*; font-src 'self'; style-src 'self' 'unsafe-inline'" />
   <title>협상 테이블 참여하기</title>
-  <link rel="stylesheet" href="fonts/jua.css" />
-  <link rel="stylesheet" href="fonts/gowun-dodum.css" />
-  <link rel="stylesheet" href="shared/style.css" />
-  <link rel="stylesheet" href="viewer.css" />
+  <link rel="stylesheet" href="fonts/jua.css?v=__V__" />
+  <link rel="stylesheet" href="fonts/gowun-dodum.css?v=__V__" />
+  <link rel="stylesheet" href="shared/style.css?v=__V__" />
+  <link rel="stylesheet" href="viewer.css?v=__V__" />
 </head>
 <body>
   <!-- 협상 표 (위 = 내 칸, 아래 = 방송인 칸). 내용은 shared/board.js 가 그림 -->
@@ -17,7 +18,7 @@
 
   <aside class="side">
     <section class="card conn">
-      <div class="card-head">협상 테이블 참여</div>
+      <div class="card-head">협상 테이블 참여<button id="creditsBtn" class="head-link" type="button">출처</button></div>
 
       <!-- 접속 전 -->
       <form id="joinForm" class="conn-body">
@@ -37,16 +38,33 @@
     <section id="chat" class="card chat"></section>
   </aside>
 
+  <!-- 출처 팝업 (내용은 shared/credits.js) -->
+  <div class="modal" id="aboutModal" hidden>
+    <div class="modal-box about">
+      <div class="modal-head">
+        <span>출처</span>
+        <button class="close" data-close aria-label="닫기">×</button>
+      </div>
+      <div class="about-body">
+        <h3 id="aboutImagesTitle">이미지 출처</h3>
+        <ul id="aboutImages" class="about-list"></ul>
+        <h3 id="aboutFontsTitle">글꼴</h3>
+        <ul id="aboutFonts" class="about-list"></ul>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" hidden></div>
 
-  <script src="config.js"></script>
-  <script src="shared/protocol.js"></script>
-  <script src="vendor/peerjs.min.js"></script>
-  <script src="shared/net.js"></script>
-  <script src="shared/board.js"></script>
-  <script src="shared/chat.js"></script>
-  <script src="shared/picker.js"></script>
-  <script src="shared/confirm.js"></script>
-  <script src="viewer.js"></script>
+  <script src="config.js?v=__V__"></script>
+  <script src="shared/credits.js?v=__V__"></script>
+  <script src="shared/protocol.js?v=__V__"></script>
+  <script src="vendor/peerjs.min.js?v=__V__"></script>
+  <script src="shared/net.js?v=__V__"></script>
+  <script src="shared/board.js?v=__V__"></script>
+  <script src="shared/chat.js?v=__V__"></script>
+  <script src="shared/picker.js?v=__V__"></script>
+  <script src="shared/confirm.js?v=__V__"></script>
+  <script src="viewer.js?v=__V__"></script>
 </body>
 </html>

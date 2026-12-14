@@ -116,7 +116,7 @@
 - exe 를 열면 창이 먼저 뜨고 `로딩 배경.gif` 를 보여준 뒤, 그동안 폴더 생성 등 준비를 하고 메인 화면으로 바뀝니다.
   (최소 1.5초 표시 — `main.js` 의 `LOADING_MIN_MS`)
 - 메뉴 [정보]: 이미지·글꼴 출처
-- 출처 문구는 `renderer/credits.js` 에서 수정합니다. (목록을 `[]` 로 비우면 그 부분이 팝업에서 빠짐)
+- 출처 문구는 `web/shared/credits.js` 에서 수정합니다. 방송인 [정보] 팝업과 시청자 웹 오른쪽 위 [출처] 팝업에 같이 나옵니다. (목록을 `[]` 로 비우면 그 부분이 팝업에서 빠짐)
 - 글꼴(주아, 고운돋움)은 SIL Open Font License 이며, 라이선스 파일은 `data/licenses` 에 함께 배포됩니다.
 
 | 이미지 | 출처 |
@@ -152,11 +152,11 @@ main.js        창 생성, 메뉴, 데이터 파일, 이미지·채팅 기록 �
 chatlog.js     채팅 기록 .txt 만들기
 chzzk.js       치지직 인증 코드 → 닉네임 확인 (Client Secret 사용, 메인 프로세스 전용)
 preload.js     화면에서 쓸 기능 연결
-renderer/      방송인 화면 (index.html, app.js, loading.html, credits.js)
+renderer/      방송인 화면 (index.html, app.js, loading.html)
 web/           시청자 웹 = GitHub Pages 로 올라가는 폴더
   index.html, viewer.js, viewer.css, config.js
   shared/      방송인·시청자 공통: protocol.js(메시지·버튼 규칙) net.js(연결) board.js(표) chat.js(채팅)
-               picker.js([추가] 팝업) confirm.js(확정 팝업) style.css
+               picker.js([추가] 팝업) confirm.js(확정 팝업) credits.js(출처) style.css
   fonts/  vendor/peerjs.min.js
 data/          config.json, secret.json(직접 만듦, 올리지 않음), menu.json, judge.json, loa.json …
 test/          단위 테스트, e2e.py
