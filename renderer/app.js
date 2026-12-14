@@ -18,12 +18,35 @@ const bridge = window.api || {
   saveCapture: async (rect, name, log) => ({ file: `(미리보기) ${name}.png`, logFile: log ? `(미리보기) ${name}.txt` : null }),
   loadImages: async () => ({ cancel: null, confirm: null, background: null }),
   chzzkProfile: async () => ({ ok: true, name: '미리보기시청자' }),
+  loadEmotes: async () => ({ dir: '(브라우저 미리보기)', missing: false, emotes: previewEmotes(), skipped: [] }),
   onEditItems: () => {},
   onReloadImages: () => {},
   onToast: () => {},
   onAbout: () => {},
   getAppInfo: async () => ({ name: 'nego_table', version: '' }),
 };
+
+// 브라우저 미리보기용 가짜 이모티콘 (색 동그라미 + 나눠 보내기 확인용 큰 그림 하나)
+function previewEmotes() {
+  const make = (color, size, noise) => {
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const g = c.getContext('2d');
+    if (noise) {
+      const d = g.createImageData(size, size);
+      for (let i = 0; i < d.data.length; i += 1) d.data[i] = (i % 4 === 3) ? 255 : Math.floor(Math.random() * 256);
+      g.putImageData(d, 0, 0);
+    }
+    g.fillStyle = color;
+    g.beginPath(); g.arc(size / 2, size / 2, size / 3, 0, Math.PI * 2); g.fill();
+    return c.toDataURL('image/png');
+  };
+  return [
+    { name: '뺙', src: make('#e5a04b', 64) },
+    { name: '초코우유', src: make('#7b4a2a', 64) },
+    { name: '큰그림', src: make('#3d7fb0', 200, true) },
+  ];
+}
 
 const P = window.NegoProtocol;
 const HELLO_TIMEOUT_MS = 15000;      // 들어온 뒤 이 시간 안에 로그인 확인이 안 되면 내보냄
@@ -49,11 +72,55 @@ let picker;
 let confirmBox;
 // 협상 확정 때 같이 저장할 채팅 기록 (새 시청자가 들어오면 비움)
 let chatLog = [];
+// 채팅 이모티콘 (data/img/icon 의 gif·png). [{ name, src }]
+let emotes = [];
 
 // 채팅창에 표시 + 기록
 function showChat(msg) {
   chat.add(msg);
-  chatLog.push({ from: msg.from, name: msg.name || '', text: msg.text, ts: msg.ts || Date.now() });
+  chatLog.push({ from: msg.from, name: msg.name || '', text: msg.text || '', emotes: msg.emotes || [], ts: msg.ts || Date.now() });
+}
+
+// ---------- 이모티콘 ----------
+async function loadEmotes() {
+  let r;
+  try {
+    r = await bridge.loadEmotes();
+  } catch (err) {
+    console.error(err);
+    r = { dir: '', missing: true, emotes: [], skipped: [] };
+  }
+  emotes = r.emotes || [];
+  // 😀 를 누르면 보이는 안내: 비었으면 읽은 폴더 위치, 건너뛴 파일이 있으면 이유
+  const lines = [];
+  if (!emotes.length) {
+    lines.push(r.missing ? '이모티콘 폴더가 없어요.' : '이 폴더에 이모티콘(gif·png)이 없어요.');
+    lines.push(r.dir);
+    lines.push('파일을 넣고 메뉴 [꾸미기 > 이미지·테마 다시 불러오기]');
+  }
+  if (r.skipped && r.skipped.length) {
+    lines.push(`건너뛴 파일 ${r.skipped.length}개:`);
+    r.skipped.forEach((x) => lines.push(`· ${x.file} — ${x.why}`));
+    toast(`이모티콘 ${r.skipped.length}개를 건너뛰었어요 (😀 에서 확인)`);
+  }
+  chat.setEmotes(emotes.map((e) => e.name), lines.join('\n'));
+  emotes.forEach((e) => chat.setEmoteImage(e.name, e.src));
+}
+
+// 아는 이모티콘만 남김
+const knownEmotes = (list) => (list || []).filter((n) => emotes.some((e) => e.name === n));
+
+// 시청자에게 이모티콘 목록 + 그림을 보냄 (그림은 잘게 나눠서, 연결이 멈추지 않게 조금씩)
+async function sendEmotesToViewer(conn) {
+  if (!net.room || net.viewer !== conn) return;
+  net.room.send(conn, { type: 'emotes', names: emotes.map((e) => e.name) });
+  for (const e of emotes) {
+    for (const part of P.splitEmote(e.name, e.src)) {
+      if (net.viewer !== conn) return; // 나갔으면 그만
+      net.room.send(conn, part);
+    }
+    await new Promise((r) => setTimeout(r, 0)); // eslint-disable-line no-await-in-loop
+  }
 }
 
 // ---------- 초기화 ----------
@@ -96,9 +163,12 @@ async function init() {
   bridge.onReloadImages(async () => {
     applyTheme((await bridge.loadData()).config.theme || {});
     await applyImages();
-    toast('이미지와 테마를 다시 불러왔어요');
+    await loadEmotes();
+    if (viewerOn()) sendEmotesToViewer(net.viewer);
+    toast('이미지·이모티콘·테마를 다시 불러왔어요');
   });
   await applyImages();
+  await loadEmotes();
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
@@ -286,6 +356,7 @@ async function onViewerMessage(conn, data) {
     chat.clear();
     chatLog = [];
     systemChat(`${state.names.top} 님이 들어왔어요`);
+    sendEmotesToViewer(conn);
     return;
   }
 
@@ -304,9 +375,11 @@ async function onViewerMessage(conn, data) {
     net.chatTimes = net.chatTimes.filter((t) => now - t < CHAT_BURST.ms);
     if (net.chatTimes.length >= CHAT_BURST.count) return; // 도배는 버림
     net.chatTimes.push(now);
-    const cmd = P.parseChatCommand(m.text);
+    const cmd = m.emotes.length ? null : P.parseChatCommand(m.text);
     if (cmd) { runChatCommand('top', cmd); return; }
-    const msg = { type: 'chat', from: 'viewer', name: state.names.top, text: m.text, ts: now };
+    const picked = knownEmotes(m.emotes);
+    if (!m.text && !picked.length) return;
+    const msg = { type: 'chat', from: 'viewer', name: state.names.top, text: m.text, emotes: picked, ts: now };
     showChat(msg);
     net.room.send(conn, msg); // 시청자 화면에도 확정된 메시지로 표시
   }
@@ -337,11 +410,11 @@ async function runChatCommand(side, cmd) {
   systemChat(`${who} 님이 '${cmd.label}' 추가`);
 }
 
-function sendHostChat(text) {
-  const cmd = P.parseChatCommand(text);
+function sendHostChat(text, picked = []) {
+  const cmd = picked.length ? null : P.parseChatCommand(text);
   if (cmd) { runChatCommand('bottom', cmd); return; } // 시청자가 없어도 쓸 수 있음
   if (!net.ready) { toast('시청자가 들어오면 채팅할 수 있어요 (!추가 는 지금도 가능)'); return; }
-  const msg = { type: 'chat', from: 'host', name: state.names.bottom || '방송인', text, ts: Date.now() };
+  const msg = { type: 'chat', from: 'host', name: state.names.bottom || '방송인', text, emotes: knownEmotes(picked), ts: Date.now() };
   showChat({ ...msg, mine: true });
   net.room.send(net.viewer, msg);
 }

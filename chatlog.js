@@ -6,7 +6,7 @@ const p2 = (n) => String(n).padStart(2, '0');
 const hms = (d) => `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
 const ymd = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 
-// lines: [{ from: 'host'|'viewer'|'system', name, text, ts }]
+// lines: [{ from: 'host'|'viewer'|'system', name, text, emotes?: [이름], ts }]
 // 메모장에서 바로 열리도록 줄바꿈은 \r\n
 function formatChatLog({ savedAt = new Date(), names, items, lines }) {
   const who = (side) => names[side] || (side === 'top' ? '시청자' : '방송인');
@@ -28,7 +28,9 @@ function formatChatLog({ savedAt = new Date(), names, items, lines }) {
   if (!lines.length) out.push('(채팅 없음)');
   lines.forEach((l) => {
     const t = hms(new Date(l.ts));
-    out.push(l.from === 'system' ? `[${t}] * ${l.text}` : `[${t}] ${l.name}: ${l.text}`);
+    const emotes = l.emotes && l.emotes.length ? `[이모티콘: ${l.emotes.join(', ')}]` : '';
+    const body = [l.text, emotes].filter(Boolean).join(' ');
+    out.push(l.from === 'system' ? `[${t}] * ${l.text}` : `[${t}] ${l.name}: ${body}`);
   });
   out.push('');
   return out.join('\r\n');

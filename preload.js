@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   loadData: () => ipcRenderer.invoke('data:load'),
   loadImages: () => ipcRenderer.invoke('images:load'),
+  loadEmotes: () => ipcRenderer.invoke('emotes:load'),
   saveData: (categories) => ipcRenderer.invoke('data:save', categories),
   chzzkProfile: (code, state) => ipcRenderer.invoke('chzzk:profile', { code, state }),
   saveCapture: (rect, name, log) => ipcRenderer.invoke('capture:save', { rect, name, log }),

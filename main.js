@@ -5,6 +5,7 @@ const { pathToFileURL } = require('url');
 const fs = require('fs');
 const { fetchChzzkProfile } = require('./chzzk');
 const { formatChatLog, uniqueBase, viewerFolder } = require('./chatlog');
+const { scanEmotes } = require('./emotes');
 
 const ROOT = __dirname; // 앱 코드 위치 (exe 안에서는 읽기 전용)
 const ICON_FILE = path.join(ROOT, 'data', 'img', 'icon', '모람님.png');
@@ -96,6 +97,10 @@ function imageDataUrl(file) {
   if (!mime || !full) return null;
   return `data:${mime};base64,${fs.readFileSync(full).toString('base64')}`;
 }
+
+// ---------- 채팅 이모티콘 ----------
+// data/img/icon 안의 gif·png 전부 (프로그램 아이콘 모람님.png 는 뺌). 자세한 규칙은 emotes.js
+const EMOTE_DIR = path.join(IMG_DIR, 'icon');
 
 // 로딩 배경 파일 위치: exe 옆 data/img 에 있으면 그걸, 없으면(첫 실행) exe 안의 기본 파일
 function loadingImagePath() {
@@ -278,6 +283,13 @@ ipcMain.handle('chzzk:profile', async (event, { code, state }) => {
     console.error('[chzzk]', err.message);
     return { ok: false, error: err.message };
   }
+});
+
+// 결과: { dir(실제로 읽은 폴더), missing, emotes: [{ name, src }], skipped: [{ file, why }] }
+ipcMain.handle('emotes:load', () => {
+  const r = scanEmotes(EMOTE_DIR, { skipFile: path.basename(ICON_FILE) });
+  if (r.skipped.length) console.error('[emote] 건너뜀:', r.skipped);
+  return { ...r, emotes: r.emotes.map(({ name, src }) => ({ name, src })) };
 });
 
 ipcMain.handle('app:info', () => ({ name: 'nego_table', version: app.getVersion() }));

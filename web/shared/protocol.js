@@ -5,10 +5,13 @@
   if (typeof module === 'object' && module.exports) module.exports = P;
   else root.NegoProtocol = P;
 })(typeof self !== 'undefined' ? self : this, function () {
-  const PROTO_VERSION = 3; // 메시지 규칙이 바뀌면 올림 (예전 페이지는 새로고침 안내)
+  const PROTO_VERSION = 4; // 메시지 규칙이 바뀌면 올림 (예전 페이지는 새로고침 안내)
   const PEER_PREFIX = 'nego-table-v2-'; // PeerJS 아이디 = 이 글자 + 방 코드
   const CHAT_MAX = 200;                 // 채팅 한 번에 최대 글자 수
   const NAME_MAX = 40;
+  const EMOTE_PER_MSG = 10;            // 채팅 한 번에 보낼 수 있는 이모티콘 수
+  const EMOTE_CHUNK = 12000;            // 이모티콘 그림을 나눠 보내는 크기 (메시지 하나 16KB 미만)
+  const WIRE_UNITS = 4000;              // 큰 메시지를 나눌 때 조각 하나의 글자 수 (한글 3바이트 → 12KB)
   const CUSTOM_MAX = 60;               // !추가 로 넣는 항목 이름 최대 글자 수
   const AUTH_MAX = 512;                 // 치지직 인증 코드/state 최대 길이
   const SIDES = ['top', 'bottom'];
@@ -48,6 +51,82 @@
   const validConfirm = (c) => c === null || c === undefined ||
     (isObj(c) && typeof c.top === 'boolean' && typeof c.bottom === 'boolean');
 
+  // 이모티콘 이름 = 파일 이름(확장자 뺀 것). 경로·공백·점 없이 40자까지
+  const isEmoteName = (s) => typeof s === 'string' && /^[^\s\\/.:*?"<>|]{1,40}$/u.test(s);
+  const validEmoteList = (a, max) => Array.isArray(a) && a.length <= max && a.every(isEmoteName);
+
+  // 채팅 글 + 이모티콘. 둘 다 없으면 null
+  function parseChatBody(m) {
+    const emotes = m.emotes === undefined ? [] : m.emotes;
+    if (!validEmoteList(emotes, EMOTE_PER_MSG)) return null;
+    const text = cleanChat(m.text);
+    if (!text && !emotes.length) return null;
+    return { text, emotes: emotes.slice() };
+  }
+
+  // PeerJS(JSON 방식)는 메시지 하나가 약 16KB 를 넘으면 보내지 못하고 연결 오류를 냄
+  // → 큰 메시지는 { type:'wire', id, i, n, data } 조각으로 나눠 보내고 받는 쪽에서 합침 (net.js 가 사용)
+  let wireSeq = 0;
+  function wireSplit(msg, units = WIRE_UNITS) {
+    const json = JSON.stringify(msg);
+    if (json.length <= units) return [msg];
+    const pieces = [];
+    let at = 0;
+    while (at < json.length) {
+      let end = Math.min(json.length, at + units);
+      const code = json.charCodeAt(end - 1);
+      if (end < json.length && code >= 0xd800 && code <= 0xdbff) end -= 1; // 이모지 같은 글자를 반으로 자르지 않게
+      pieces.push(json.slice(at, end));
+      at = end;
+    }
+    wireSeq += 1;
+    const id = `${Date.now().toString(36)}${wireSeq}`;
+    return pieces.map((data, i) => ({ type: 'wire', id, i, n: pieces.length, data }));
+  }
+
+  function wireJoiner() {
+    const pending = new Map();
+    return {
+      add(p) {
+        if (!isObj(p) || typeof p.id !== 'string' || p.id.length > 40 || typeof p.data !== 'string') return null;
+        if (!Number.isInteger(p.n) || !Number.isInteger(p.i) || p.n < 1 || p.n > 2000 || p.i < 0 || p.i >= p.n) return null;
+        let e = pending.get(p.id);
+        if (!e) {
+          if (pending.size > 20) pending.clear(); // 완성 안 되는 조각이 쌓이지 않게
+          e = { n: p.n, parts: new Array(p.n), got: 0 };
+          pending.set(p.id, e);
+        }
+        if (e.n !== p.n) return null;
+        if (e.parts[p.i] === undefined) { e.parts[p.i] = p.data; e.got += 1; }
+        if (e.got < e.n) return null;
+        pending.delete(p.id);
+        try { return JSON.parse(e.parts.join('')); } catch { return null; }
+      },
+    };
+  }
+
+  // 이모티콘 그림(data URL)을 여러 메시지로 나눔
+  function splitEmote(name, src, size = EMOTE_CHUNK) {
+    const n = Math.max(1, Math.ceil(src.length / size));
+    return Array.from({ length: n }, (_, i) => ({ type: 'emote', name, i, n, data: src.slice(i * size, (i + 1) * size) }));
+  }
+
+  // 나눠 받은 조각을 모아 { name, src } 로 돌려줌 (다 모이기 전에는 null)
+  function emoteAssembler() {
+    const pending = new Map();
+    return {
+      add(part) {
+        let p = pending.get(part.name);
+        if (!p || p.n !== part.n) { p = { n: part.n, parts: new Array(part.n), got: 0 }; pending.set(part.name, p); }
+        if (p.parts[part.i] === undefined) { p.parts[part.i] = part.data; p.got += 1; }
+        if (p.got < p.n) return null;
+        pending.delete(part.name);
+        const src = p.parts.join('');
+        return /^data:image\/(png|gif|jpeg|webp);base64,[A-Za-z0-9+/=]*$/.test(src) ? { name: part.name, src } : null;
+      },
+    };
+  }
+
   function validState(s) {
     if (!isObj(s) || !isObj(s.names) || !isObj(s.items) || !isObj(s.checks)) return false;
     if (!validConfirm(s.confirm)) return false;
@@ -71,8 +150,8 @@
       };
     }
     if (m.type === 'chat') {
-      const text = cleanChat(m.text);
-      return text ? { type: 'chat', text } : null;
+      const body = parseChatBody(m);
+      return body ? { type: 'chat', ...body } : null;
     }
     if (m.type === 'act') return parseAction(m);
     return null;
@@ -206,9 +285,19 @@
         return { type: 'saved', ok: m.ok === true, text: str(m.text, CHAT_MAX) };
       case 'chat': {
         if (!['host', 'viewer', 'system'].includes(m.from)) return null;
-        const text = cleanChat(m.text);
-        if (!text) return null;
-        return { type: 'chat', from: m.from, name: str(m.name, NAME_MAX), text, ts: Number(m.ts) || 0 };
+        const body = parseChatBody(m);
+        if (!body) return null;
+        return { type: 'chat', from: m.from, name: str(m.name, NAME_MAX), text: body.text, emotes: body.emotes, ts: Number(m.ts) || 0 };
+      }
+      case 'emotes': // 쓸 수 있는 이모티콘 이름 목록 (그림은 'emote' 조각으로 따로 옴)
+        return validEmoteList(m.names, 300) ? { type: 'emotes', names: m.names.slice() } : null;
+      case 'emote': {
+        const okIdx = Number.isInteger(m.i) && Number.isInteger(m.n) && m.n >= 1 && m.n <= 400 && m.i >= 0 && m.i < m.n;
+        if (!isEmoteName(m.name) || !okIdx || typeof m.data !== 'string' || m.data.length > EMOTE_CHUNK) return null;
+        const okData = m.i === 0
+          ? /^data:image\/(png|gif|jpeg|webp);base64,[A-Za-z0-9+/=]*$/.test(m.data)
+          : /^[A-Za-z0-9+/=]*$/.test(m.data);
+        return okData ? { type: 'emote', name: m.name, i: m.i, n: m.n, data: m.data } : null;
       }
       default:
         return null;
@@ -216,7 +305,8 @@
   }
 
   return {
-    PROTO_VERSION, PEER_PREFIX, CHAT_MAX, NAME_MAX, CUSTOM_MAX, parseChatCommand,
+    PROTO_VERSION, PEER_PREFIX, CHAT_MAX, NAME_MAX, CUSTOM_MAX, EMOTE_PER_MSG, parseChatCommand,
+    isEmoteName, splitEmote, emoteAssembler, wireSplit, wireJoiner,
     makeRoomCode, isRoomCode, peerIdFor, emptyState, cleanChat,
     parseViewerMessage, parseHostMessage, applyAction,
   };

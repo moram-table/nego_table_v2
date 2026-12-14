@@ -26,6 +26,7 @@
       "preload.js",
       "chzzk.js",
       "chatlog.js",
+      "emotes.js",
       "renderer/**/*",
       "web/shared/**/*",
       "web/fonts/**/*",

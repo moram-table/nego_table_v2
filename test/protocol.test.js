@@ -36,7 +36,7 @@ test('시청자 → 방송인 메시지 검사', () => {
     { type: 'hello', proto: 1, authCode: 'c', authState: 's', guest: false });
   assert.deepStrictEqual(P.parseViewerMessage({ type: 'hello', proto: 1, guest: true }),
     { type: 'hello', proto: 1, authCode: '', authState: '', guest: true });
-  assert.deepStrictEqual(P.parseViewerMessage({ type: 'chat', text: ' 하이 ' }), { type: 'chat', text: '하이' });
+  assert.deepStrictEqual(P.parseViewerMessage({ type: 'chat', text: ' 하이 ' }), { type: 'chat', text: '하이', emotes: [] });
   assert.strictEqual(P.parseViewerMessage({ type: 'chat', text: '  ' }), null);
   assert.strictEqual(P.parseViewerMessage({ type: 'state', state: {} }), null); // 시청자는 상태를 못 보냄
   assert.strictEqual(P.parseViewerMessage('hello'), null);
@@ -52,7 +52,7 @@ test('방송인 → 시청자 메시지 검사', () => {
   assert.deepStrictEqual(P.parseHostMessage({ type: 'reject', reason: '꽉 찼어요' }), { type: 'reject', reason: '꽉 찼어요' });
   assert.deepStrictEqual(
     P.parseHostMessage({ type: 'chat', from: 'viewer', name: '닉', text: '안녕', ts: 5 }),
-    { type: 'chat', from: 'viewer', name: '닉', text: '안녕', ts: 5 });
+    { type: 'chat', from: 'viewer', name: '닉', text: '안녕', emotes: [], ts: 5 });
   assert.strictEqual(P.parseHostMessage({ type: 'chat', from: 'hacker', name: 'x', text: 'y', ts: 1 }), null);
   assert.strictEqual(P.parseHostMessage({ type: 'nope' }), null);
 });
@@ -200,4 +200,76 @@ test('확인 팝업 중에는 custom·clear 무시', () => {
 test('clear 메시지 검사', () => {
   assert.deepStrictEqual(P.parseViewerMessage({ type: 'act', op: 'clear' }), { type: 'act', op: 'clear' });
   assert.strictEqual(P.parseViewerMessage({ type: 'act', op: 'custom', label: 'x' }), null); // custom 은 채팅 명령으로만
+});
+
+// ---------- 이모티콘 ----------
+test('채팅에 이모티콘: 글 없이 이모티콘만도 가능, 최대 10개', () => {
+  assert.deepStrictEqual(P.parseViewerMessage({ type: 'chat', text: '', emotes: ['뺙', '초코우유'] }),
+    { type: 'chat', text: '', emotes: ['뺙', '초코우유'] });
+  assert.deepStrictEqual(P.parseViewerMessage({ type: 'chat', text: '안녕' }), { type: 'chat', text: '안녕', emotes: [] });
+  assert.strictEqual(P.parseViewerMessage({ type: 'chat', text: '', emotes: [] }), null);
+  assert.strictEqual(P.parseViewerMessage({ type: 'chat', text: 'x', emotes: ['../a'] }), null); // 이상한 이름
+  assert.strictEqual(P.parseViewerMessage({ type: 'chat', text: 'x', emotes: 'a' }), null);
+  assert.strictEqual(P.parseViewerMessage({ type: 'chat', text: '', emotes: Array(11).fill('뺙') }), null);
+  assert.deepStrictEqual(P.parseHostMessage({ type: 'chat', from: 'viewer', name: '닉', text: '', emotes: ['뺙'], ts: 1 }),
+    { type: 'chat', from: 'viewer', name: '닉', text: '', emotes: ['뺙'], ts: 1 });
+});
+
+test('이모티콘 이름 규칙', () => {
+  for (const ok of ['초코우유', '톨톨_ㄱㅇㅇ', '쭈욱_왼손', 'abc-1']) assert.ok(P.isEmoteName(ok), ok);
+  for (const bad of ['', 'a/b', '..', 'a\\b', 'x'.repeat(41), 'a b']) assert.ok(!P.isEmoteName(bad), bad);
+});
+
+test('이모티콘 그림 나눠 보내기 → 다시 합치기', () => {
+  const src = 'data:image/gif;base64,' + 'A'.repeat(130000);
+  const parts = P.splitEmote('뺙', src);
+  assert.ok(parts.length >= 3);
+  assert.ok(parts.every((m) => JSON.stringify(m).length < 16000)); // 한 메시지 16KB 미만
+  const asm = P.emoteAssembler();
+  let done = null;
+  parts.slice().reverse().forEach((m) => { // 순서가 섞여도
+    const parsed = P.parseHostMessage(m);
+    assert.ok(parsed, 'part 검사 통과');
+    const r = asm.add(parsed);
+    if (r) done = r;
+  });
+  assert.deepStrictEqual(done, { name: '뺙', src });
+});
+
+test('이모티콘 목록·조각 메시지 검사', () => {
+  assert.deepStrictEqual(P.parseHostMessage({ type: 'emotes', names: ['뺙', '하'] }), { type: 'emotes', names: ['뺙', '하'] });
+  assert.strictEqual(P.parseHostMessage({ type: 'emotes', names: ['a/b'] }), null);
+  assert.strictEqual(P.parseHostMessage({ type: 'emote', name: '뺙', i: 0, n: 1, data: 'javascript:alert(1)' }), null);
+  assert.strictEqual(P.parseHostMessage({ type: 'emote', name: '뺙', i: 2, n: 1, data: 'data:image/png;base64,AA' }), null);
+  // 첫 조각은 그림(data:image/...) 이어야 함
+  assert.ok(P.parseHostMessage({ type: 'emote', name: '뺙', i: 0, n: 1, data: 'data:image/png;base64,AA' }));
+});
+
+// ---------- 큰 메시지 나눠 보내기 (PeerJS JSON 은 메시지 하나 16KB 까지) ----------
+test('큰 메시지는 조각으로 나눴다가 그대로 합침 (한글·이모지 포함)', () => {
+  const big = { type: 'menu', categories: [{ label: '심판', items: Array.from({ length: 400 }, (_, i) => `융화재료 ${i}개 역훈지주기 🌰`) }] };
+  const parts = P.wireSplit(big);
+  assert.ok(parts.length > 1);
+  parts.forEach((p) => assert.ok(Buffer.byteLength(JSON.stringify(p)) < 16000, '조각 하나 16KB 미만'));
+  const j = P.wireJoiner();
+  let out = null;
+  parts.forEach((p) => { const r = j.add(p); if (r) out = r; });
+  assert.deepStrictEqual(out, big);
+});
+
+test('작은 메시지는 그대로', () => {
+  const m = { type: 'chat', text: '안녕' };
+  assert.deepStrictEqual(P.wireSplit(m), [m]);
+});
+
+test('이모티콘 조각도 16KB 미만', () => {
+  const parts = P.splitEmote('뺙', 'data:image/gif;base64,' + 'A'.repeat(100000));
+  parts.forEach((p) => assert.ok(Buffer.byteLength(JSON.stringify(p)) < 16000));
+});
+
+test('이상한 조각은 무시', () => {
+  const j = P.wireJoiner();
+  assert.strictEqual(j.add({ type: 'wire', id: 'x', i: 5, n: 2, data: 'a' }), null);
+  assert.strictEqual(j.add({ type: 'wire', id: 'x', i: 0, n: 1, data: '{망가짐' }), null);
+  assert.strictEqual(j.add({ type: 'wire', id: 'y', i: 0, n: 99999, data: '' }), null);
 });

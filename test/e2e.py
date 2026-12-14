@@ -99,6 +99,36 @@ def main():
             expect(viewer.locator('.chat-msg.host').last).to_contain_text('이게모람어서오세요')
             print('OK 채팅')
 
+            # 5-0) 이모티콘: 목록에서 여러 개 골라 글과 함께 보내기 (그림은 방송인 PC 에서 나눠서 옴)
+            viewer.click('.emote-btn')
+            expect(viewer.locator('.emote-panel')).to_be_visible()
+            expect(viewer.locator('.emote-pick')).to_have_count(3)
+            viewer.wait_for_function("""() => [...document.querySelectorAll('.emote-panel img')]
+                .every(i => i.complete && i.naturalWidth > 0)""", timeout=15000)
+            viewer.click('.emote-pick img[data-emote="뺙"]')
+            viewer.click('.emote-pick img[data-emote="뺙"]')
+            viewer.click('.emote-pick img[data-emote="큰그림"]')
+            expect(viewer.locator('.emote-tray .emote-chip')).to_have_count(3)
+            viewer.click('.emote-tray .emote-chip >> nth=1')  # 하나 빼기
+            expect(viewer.locator('.emote-tray .emote-chip')).to_have_count(2)
+            viewer.fill('.chat-form input', 'ㅋㅋ')
+            viewer.press('.chat-form input', 'Enter')
+            last = host.locator('.chat-msg.viewer').last
+            expect(last).to_contain_text('ㅋㅋ')
+            expect(last.locator('img.chat-emote')).to_have_count(2)
+            expect(viewer.locator('.chat-msg.viewer').last.locator('img.chat-emote')).to_have_count(2)
+            assert viewer.locator('.chat-msg.viewer').last.locator('img[data-emote="큰그림"]').evaluate('i => i.naturalWidth') == 200
+            expect(viewer.locator('.emote-tray')).to_be_hidden()
+            # 방송인: 글 없이 이모티콘만
+            host.click('.emote-btn')
+            host.click('.emote-pick img[data-emote="초코우유"]')
+            host.click('.chat-form button[type=submit]')
+            expect(viewer.locator('.chat-msg.host').last.locator('img[data-emote="초코우유"]')).to_have_count(1)
+            viewer.click('.emote-btn')
+            viewer.screenshot(path=f'{SHOTS}/11_viewer_emotes.png')
+            viewer.keyboard.press('Escape')
+            print('OK 이모티콘')
+
             # 5-1) [추가]: 시청자가 방송인 목록에서 고름 → 양쪽에 표시
             TOP = '.items[data-side="top"]'
             BOT = '.items[data-side="bottom"]'

@@ -632,3 +632,65 @@ body.capturing .side { visibility: hidden; }
 
 /* 저장 이미지에서는 양쪽 버튼을 똑같이 (상대 칸 버튼도 흐리지 않게) */
 body.capturing .bar-btn:disabled { opacity: 1; }
+
+/* ---------- 채팅 이모티콘 ---------- */
+.chat-bottom { position: relative; }
+.chat-emotes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chat-emote { width: 64px; height: 64px; object-fit: contain; }
+.chat-emote.loading, .emote-thumb.loading { background: rgba(201, 139, 78, .15); border-radius: 8px; }
+.chat-form .emote-btn {
+  border-left: none;
+  border-right: 2px dashed var(--brown-soft);
+  background: rgba(255, 255, 255, .6);
+  padding: 0 10px;
+  font-size: 20px;
+}
+.chat-form .emote-btn.on { background: var(--tan); }
+/* 이모티콘 목록 판: 고른 이모티콘·입력칸 바로 위에 떠 있음 */
+.emote-panel {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  max-height: 260px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 4px;
+  padding: 8px;
+  background: var(--cream);
+  border: 2px solid var(--brown);
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(60, 35, 15, .25);
+}
+.emote-pick, .emote-chip {
+  border: none;
+  background: transparent;
+  border-radius: 10px;
+  padding: 3px;
+  cursor: pointer;
+}
+.emote-pick:hover, .emote-chip:hover { background: rgba(201, 139, 78, .2); }
+.emote-note {
+  grid-column: 1 / -1;
+  white-space: pre-line;
+  word-break: break-all;
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(74, 46, 26, .75);
+  padding: 4px 6px 8px;
+}
+.emote-thumb { display: block; width: 48px; height: 48px; object-fit: contain; margin: auto; }
+/* 고른 이모티콘 (보내기 전) */
+.emote-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 8px;
+  border-top: 2px dashed var(--brown-soft);
+  background: rgba(255, 255, 255, .5);
+}
+.emote-tray .emote-thumb { width: 36px; height: 36px; }
+.emote-count { margin-left: auto; font-size: 12px; color: rgba(74, 46, 26, .55); }

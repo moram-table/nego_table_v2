@@ -8,8 +8,14 @@
   const JOIN_TIMEOUT_MS = 12000;
   const OPEN_TRIES = 12;     // 코드가 겹치면 다른 코드로 다시 시도하는 횟수
 
+  // 보내기: 16KB 넘는 메시지는 조각으로 나눠 보냄 (PeerJS JSON 한계)
+  function sendSplit(conn, msg) {
+    P.wireSplit(msg).forEach((part) => conn.send(part));
+  }
+
   // 연결 하나에 살아있음 확인(ping)을 붙임. 끊기면 onGone 한 번만 호출
   function watch(conn, onData, onGone) {
+    const joiner = P.wireJoiner();
     let last = Date.now();
     let gone = false;
     const finish = () => {
@@ -27,6 +33,11 @@
       last = Date.now();
       if (data && data.type === 'ping') return;
       if (data && data.type === 'bye') return finish();
+      if (data && data.type === 'wire') {
+        const whole = joiner.add(data);
+        if (whole) onData(whole);
+        return;
+      }
       onData(data);
     });
     conn.on('close', finish);
@@ -84,9 +95,9 @@
 
     return {
       code,
-      send(conn, msg) { try { if (conn.open) conn.send(msg); } catch { /* 끊긴 연결 */ } },
+      send(conn, msg) { try { if (conn.open) sendSplit(conn, msg); } catch { /* 끊긴 연결 */ } },
       kick(conn, lastMsg) {
-        if (lastMsg) { try { conn.send(lastMsg); } catch { /* 무시 */ } }
+        if (lastMsg) { try { sendSplit(conn, lastMsg); } catch { /* 무시 */ } }
         // 마지막 메시지가 도착할 틈을 주고 끊음
         setTimeout(() => {
           try { conn.send({ type: 'bye' }); } catch { /* 무시 */ }
@@ -137,7 +148,7 @@
           // 탭을 닫으면 방송인에게 바로 알림
           root.addEventListener('pagehide', () => { try { conn.send({ type: 'bye' }); } catch { /* 무시 */ } });
           resolve({
-            send(msg) { try { if (conn.open) conn.send(msg); } catch { /* 끊김 */ } },
+            send(msg) { try { if (conn.open) sendSplit(conn, msg); } catch { /* 끊김 */ } },
             close() { try { conn.send({ type: 'bye' }); } catch { /* 무시 */ } setTimeout(() => finish && finish(), 100); },
           });
         });

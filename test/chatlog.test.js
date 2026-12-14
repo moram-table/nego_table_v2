@@ -57,3 +57,16 @@ test('시청자별 폴더: 저장 폴더/시청자명 (없으면 만듦)', () =>
   assert.ok(fs.statSync(dir).isDirectory());
   assert.strictEqual(viewerFolder(root, '모람팬'), dir); // 이미 있어도 그대로
 });
+
+test('채팅 기록: 이모티콘은 [이모티콘: 이름] 으로', () => {
+  const ts = new Date(2026, 0, 1, 10, 0, 0).getTime();
+  const text = formatChatLog({
+    savedAt: new Date(2026, 0, 1), names: { top: 'a', bottom: 'b' }, items: { top: [], bottom: [] },
+    lines: [
+      { from: 'viewer', name: 'a', text: 'ㅋㅋ', emotes: ['뺙', '초코우유'], ts },
+      { from: 'host', name: 'b', text: '', emotes: ['하'], ts },
+    ],
+  });
+  assert.match(text, /\[10:00:00\] a: ㅋㅋ \[이모티콘: 뺙, 초코우유\]\r\n/);
+  assert.match(text, /\[10:00:00\] b: \[이모티콘: 하\]\r\n/);
+});

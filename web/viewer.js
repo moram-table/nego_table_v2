@@ -19,6 +19,7 @@
   const $ = (sel) => document.querySelector(sel);
   const codeInput = $('#codeInput');
   let conn = null;          // 방송인과의 연결
+  let emoteParts = P.emoteAssembler(); // 방송인이 나눠 보내는 이모티콘 그림 모으기
   let rejectReason = '';    // 방송인이 거절한 이유 (연결이 끊길 때 보여줌)
 
   let pickerWaiting = false; // [추가] 를 누르고 방송인에게 항목 목록을 기다리는 중
@@ -42,7 +43,7 @@
   const confirmBox = NegoConfirm.create({ mySide: 'top', onAnswer: (yes) => act({ op: 'confirm', yes }) });
   confirmBox.setNote('둘 다 [진행] 을 누르면 방송인 PC 에 이미지로 저장돼요');
   const chat = NegoChat.create($('#chat'), {
-    onSend: (text) => conn && conn.send({ type: 'chat', text }),
+    onSend: (text, emotes) => conn && conn.send({ type: 'chat', text, emotes }),
     emptyText: '접속하면 방송인과 채팅할 수 있어요',
     placeholder: '메시지 (!추가 ○○ 로 항목 추가)',
   });
@@ -150,6 +151,11 @@
       board.render(m.state);
       confirmBox.render(m.state);
       if (m.state.confirm) picker.close();
+    } else if (m.type === 'emotes') {
+      chat.setEmotes(m.names, m.names.length ? '' : '방송인 PC 에 이모티콘이 없어요');
+    } else if (m.type === 'emote') {
+      const done = emoteParts.add(m);
+      if (done) chat.setEmoteImage(done.name, done.src);
     } else if (m.type === 'flash') {
       board.flash(m.color);
     } else if (m.type === 'menu') {
@@ -167,6 +173,8 @@
   function onClose() {
     const wasJoined = !$('#inRoom').hidden;
     conn = null;
+    chat.setEmotes([], '접속하면 쓸 수 있어요');
+    emoteParts = P.emoteAssembler();
     setBusy(false);
     showJoined(false);
     resetBoard();
@@ -203,6 +211,7 @@
   }
 
   // ---------- 시작 ----------
+  chat.setEmotes([], '접속하면 쓸 수 있어요');
   resetBoard();
   showJoined(false);
   if (GUEST) $('#joinBtn').textContent = '게스트로 접속';
