@@ -2,7 +2,7 @@
 
 개인방송용 협상 테이블. 방송인은 **exe**, 시청자는 **웹 페이지**로 들어와 같은 표를 보며 실시간으로 채팅합니다.
 위쪽 칸은 시청자(치지직 닉네임 자동 입력), 아래쪽 칸은 방송인(이게모람)입니다.
-혼자 쓰는 버전은 [nego_table_v1](https://github.com/계정명/nego_table_v1) 을 받으세요.
+혼자 쓰는 버전은 [nego_table_v1](https://github.com/moram-table/nego_table_v1) 을 받으세요.
 
 ## ⬇ 다운로드 (방송인)
 
@@ -15,11 +15,11 @@
 
 ## 🔗 시청자 접속 주소
 
-**https://계정명.github.io/nego_table_v2/**  (시청자는 프로그램 설치 없이 이 주소로 들어옵니다)
+**https://moram-table.github.io/nego_table_v2/**  (시청자는 프로그램 설치 없이 이 주소로 들어옵니다)
 
 ## 처음 한 번만: 치지직 설정
 1. [치지직 개발자센터](https://developers.chzzk.naver.com) 의 내 애플리케이션에서
-   - **로그인 리디렉션 URL** 에 시청자 접속 주소를 그대로 등록: `https://계정명.github.io/nego_table_v2/`
+   - **로그인 리디렉션 URL** 에 시청자 접속 주소를 그대로 등록: `https://moram-table.github.io/nego_table_v2/`
    - **API Scope** 에서 `유저 정보 조회` 사용
 2. exe 를 한 번 실행한 뒤 메뉴 **[치지직 > Client Secret 파일 열기]** → `data/secret.json` 에 Client Secret 입력 후 저장
    ```json
@@ -39,8 +39,22 @@
 5. **[서버 닫기]** 를 누르면 시청자 연결이 끊기고 코드가 사라집니다. 다시 열면 새 코드가 생깁니다.
 
 ### 칸 버튼 (추가 / + / X / 체크)
-- 자기 칸의 버튼만 누를 수 있습니다 (상대 칸 버튼은 흐리게 보임).
-- **지금은 모양만 있습니다.** 기능은 다음 업데이트에서 연결합니다.
+자기 칸의 버튼만 누를 수 있습니다 (상대 칸 버튼은 흐리게 보임). 누른 결과는 양쪽 화면에 똑같이 보입니다.
+
+| 버튼 | 뜻 | 동작 |
+|---|---|---|
+| **추가** | 항목 넣기 | 항목 선택 팝업 → 카테고리(심판, 로아 등)를 펼쳐 고르면 내 칸에 1개 추가. 같은 항목을 다시 고르면 +1. 시청자도 방송인 PC 의 `data/menu.json`·`judge.json`·`loa.json` 목록에서 고름 |
+| **+** | 나는 넣었어, 너도 넣어줘 | 누를 때마다 표 테두리가 양쪽에서 연한 초록으로 깜빡임 |
+| **X** | 이 조건이면 거래 안 해 | 누를 때마다 표 테두리가 양쪽에서 빨갛게 깜빡이고, 양쪽 체크가 모두 풀림 |
+| **체크** | 이대로 진행할게 | 초록으로 켜짐 / 다시 누르면 꺼짐 |
+
+- 내 칸 항목 옆 `[× 또는 −] [개수] [+]` 로 개수 조절 (1개일 때 × = 삭제)
+- 체크한 뒤 어느 쪽이든 항목이 바뀌면 양쪽 체크가 자동으로 풀립니다 (바뀐 조건으로 다시 확인)
+- 양쪽 모두 체크하면 **두 사람 모두에게 확인 팝업**이 뜹니다
+  - 팝업에 상대가 "고민 중 / 진행" 인지 보임
+  - 한 명이라도 **[거절]**(또는 Esc) → 팝업 닫힘, 거절한 사람 체크만 풀림
+  - 둘 다 **[진행]** → 방송인 PC 저장 폴더에 표 이미지 저장 (`시청자닉네임_YYYY-MM-DD.png`), 시청자에게도 "저장됐어요" 알림. 저장 뒤 체크는 풀림
+- 시청자가 나가면 시청자 칸(이름·항목)은 비워집니다
 
 ### 연결 방식
 - 서로를 찾을 때만 PeerJS 무료 공개 서버(`0.peerjs.com`)를 쓰고, 표·채팅 데이터는 두 PC 가 직접 주고받습니다(WebRTC).
@@ -55,7 +69,7 @@
 ## 메뉴 (방송인 프로그램)
 - **항목 변경**: 카테고리/항목 추가·수정·삭제·순서 변경 후 [저장]
   - 새 카테고리는 `data/cat_1.json` 같은 파일로 자동 저장
-  - `data/*.json` 을 직접 고쳐도 됩니다
+  - `data/*.json` 을 직접 고쳐도 되고, [추가] 팝업을 열 때마다 다시 읽습니다 (시청자 쪽도 바로 반영)
 - **저장 폴더**: 저장 폴더 설정 / 열기 / 기본 폴더로 되돌리기
   - 지정한 폴더를 쓸 수 없으면(USB 분리 등) 기본 `captures` 폴더에 저장
 
@@ -65,12 +79,12 @@
 | 파일 | 위치 |
 |---|---|
 | `icon/모람님.png` | 프로그램 아이콘 (빌드할 때 exe 에 고정) |
-| `icon/때려쳐.gif` | 협상 확정 팝업의 [취소] 버튼 안 (마우스를 올리면 움직임) ※ |
-| `icon/초우마이.gif` | 협상 확정 팝업의 [확정] 버튼 안 (마우스를 올리면 움직임) ※ |
+| `icon/때려쳐.gif` | 협상 확정 팝업의 [거절] 버튼 안 (마우스를 올리면 움직임) ※ |
+| `icon/초우마이.gif` | 협상 확정 팝업의 [진행] 버튼 안 (마우스를 올리면 움직임) ※ |
 | `back/로딩 배경.gif` | exe 를 열면 처음 보이는 로딩 화면 (오른쪽 아래에 출처 표시) |
 | `back/background.png` (jpg, webp, gif 가능) | 메인 화면 배경 — 표가 반투명이라 살짝 비쳐 보임 |
 
-※ 버튼 gif 는 코드에서 꺼져 있을 수 있습니다. `renderer/index.html`, `renderer/app.js` 에서 `[GIF 버튼]` 으로 표시된 주석을 풀고 다시 빌드하세요. 파일 이름은 `main.js` 의 `IMAGES` 에서 바꿉니다.
+※ 버튼 gif 는 코드에서 꺼져 있을 수 있습니다. `renderer/app.js` 에서 `[GIF 버튼]` 으로 표시된 주석을 풀고 다시 빌드하세요. 파일 이름은 `main.js` 의 `IMAGES` 에서 바꿉니다.
 
 넣거나 바꾼 뒤 메뉴 [꾸미기 > 이미지·테마 다시 불러오기].
 
@@ -99,7 +113,7 @@ exe 만 옮기면 기본 항목으로 시작합니다. 고친 항목과 설정�
 ## 시청자 웹 배포 (GitHub Pages)
 1. 저장소 **Settings → Pages → Build and deployment → Source** 를 **GitHub Actions** 로 선택
 2. `main` 브랜치에 push 하면 `web/` 폴더가 자동으로 올라갑니다 (Actions 탭의 "시청자 웹 배포")
-3. 주소가 `https://계정명.github.io/nego_table_v2/` 와 다르면 치지직 리디렉션 URL 도 같이 바꾸세요
+3. 주소가 `https://moram-table.github.io/nego_table_v2/` 와 다르면 치지직 리디렉션 URL 도 같이 바꾸세요
 
 ## 개발
 
@@ -123,7 +137,8 @@ preload.js     화면에서 쓸 기능 연결
 renderer/      방송인 화면 (index.html, app.js, loading.html, credits.js)
 web/           시청자 웹 = GitHub Pages 로 올라가는 폴더
   index.html, viewer.js, viewer.css, config.js
-  shared/      방송인·시청자 공통: protocol.js(메시지 규칙) net.js(연결) board.js(표) chat.js(채팅) style.css
+  shared/      방송인·시청자 공통: protocol.js(메시지·버튼 규칙) net.js(연결) board.js(표) chat.js(채팅)
+               picker.js([추가] 팝업) confirm.js(확정 팝업) style.css
   fonts/  vendor/peerjs.min.js
 data/          config.json, secret.json(직접 만듦, 올리지 않음), menu.json, judge.json, loa.json …
 test/          단위 테스트, e2e.py

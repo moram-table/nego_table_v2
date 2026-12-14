@@ -18,6 +18,7 @@ test('빈 상태', () => {
     names: { top: '', bottom: '이게모람' },
     items: { top: [], bottom: [] },
     checks: { top: false, bottom: false },
+    confirm: null,
   });
 });
 
@@ -54,4 +55,105 @@ test('방송인 → 시청자 메시지 검사', () => {
     { type: 'chat', from: 'viewer', name: '닉', text: '안녕', ts: 5 });
   assert.strictEqual(P.parseHostMessage({ type: 'chat', from: 'hacker', name: 'x', text: 'y', ts: 1 }), null);
   assert.strictEqual(P.parseHostMessage({ type: 'nope' }), null);
+});
+
+// ---------- 버튼 동작 (방송인 프로그램이 양쪽 버튼을 이 규칙으로 처리) ----------
+const LABELS = new Set(['융화재료 200개', '생기 2.1']);
+const act = (st, side, a) => P.applyAction(st, side, a, LABELS);
+const base = () => P.emptyState('이게모람');
+
+test('추가: 목록에 있는 항목만, 같은 항목은 +1', () => {
+  let r = act(base(), 'top', { op: 'add', label: '융화재료 200개' });
+  r = act(r.state, 'top', { op: 'add', label: '융화재료 200개' });
+  assert.deepStrictEqual(r.state.items.top, [{ label: '융화재료 200개', count: 2 }]);
+  assert.strictEqual(act(r.state, 'top', { op: 'add', label: '아무거나' }).changed, false);
+});
+
+test('개수: 자기 칸만, 0 이 되면 삭제', () => {
+  let r = act(base(), 'bottom', { op: 'add', label: '생기 2.1' });
+  r = act(r.state, 'bottom', { op: 'count', index: 0, delta: 1 });
+  assert.strictEqual(r.state.items.bottom[0].count, 2);
+  r = act(r.state, 'bottom', { op: 'count', index: 0, delta: -1 });
+  r = act(r.state, 'bottom', { op: 'count', index: 0, delta: -1 });
+  assert.deepStrictEqual(r.state.items.bottom, []);
+  assert.strictEqual(act(r.state, 'bottom', { op: 'count', index: 5, delta: 1 }).changed, false);
+});
+
+test('항목이 바뀌면 양쪽 체크 해제', () => {
+  let r = act(base(), 'top', { op: 'check' });
+  assert.strictEqual(r.state.checks.top, true);
+  r = act(r.state, 'bottom', { op: 'add', label: '생기 2.1' });
+  assert.deepStrictEqual(r.state.checks, { top: false, bottom: false });
+});
+
+test('+ 는 초록 깜빡임만', () => {
+  const r = act(base(), 'top', { op: 'nudge' });
+  assert.deepStrictEqual(r.effects, [{ flash: 'green' }]);
+  assert.deepStrictEqual(r.state, base());
+});
+
+test('X 는 빨간 깜빡임 + 양쪽 체크 해제 + 확인 팝업 닫기', () => {
+  let r = act(base(), 'top', { op: 'check' });
+  r = act(r.state, 'bottom', { op: 'check' });
+  assert.deepStrictEqual(r.state.confirm, { top: false, bottom: false }); // 둘 다 체크 → 팝업
+  r = act(r.state, 'top', { op: 'reject' });
+  assert.deepStrictEqual(r.effects, [{ flash: 'red' }]);
+  assert.deepStrictEqual(r.state.checks, { top: false, bottom: false });
+  assert.strictEqual(r.state.confirm, null);
+});
+
+test('확인 팝업: 거절하면 닫히고 거절한 쪽 체크만 해제', () => {
+  let r = act(base(), 'top', { op: 'check' });
+  r = act(r.state, 'bottom', { op: 'check' });
+  r = act(r.state, 'bottom', { op: 'confirm', yes: false });
+  assert.strictEqual(r.state.confirm, null);
+  assert.deepStrictEqual(r.state.checks, { top: true, bottom: false });
+});
+
+test('확인 팝업: 둘 다 진행하면 저장', () => {
+  let r = act(base(), 'top', { op: 'check' });
+  r = act(r.state, 'bottom', { op: 'check' });
+  r = act(r.state, 'top', { op: 'confirm', yes: true });
+  assert.deepStrictEqual(r.state.confirm, { top: true, bottom: false });
+  assert.deepStrictEqual(r.effects, []);
+  r = act(r.state, 'bottom', { op: 'confirm', yes: true });
+  assert.deepStrictEqual(r.effects, [{ save: true }]);
+  assert.strictEqual(r.state.confirm, null);
+  assert.deepStrictEqual(r.state.checks, { top: true, bottom: true }); // 저장 이미지에 체크가 보이도록 유지
+});
+
+test('확인 팝업이 떠 있는 동안 추가·개수·체크는 무시', () => {
+  let r = act(base(), 'top', { op: 'check' });
+  r = act(r.state, 'bottom', { op: 'check' });
+  for (const a of [{ op: 'add', label: '생기 2.1' }, { op: 'check' }]) {
+    assert.strictEqual(act(r.state, 'top', a).changed, false);
+  }
+});
+
+test('원래 상태는 바꾸지 않음', () => {
+  const st = base();
+  act(st, 'top', { op: 'add', label: '생기 2.1' });
+  assert.deepStrictEqual(st, base());
+});
+
+test('버튼 메시지 검사', () => {
+  assert.deepStrictEqual(P.parseViewerMessage({ type: 'act', op: 'add', label: '생기 2.1' }), { type: 'act', op: 'add', label: '생기 2.1' });
+  assert.deepStrictEqual(P.parseViewerMessage({ type: 'act', op: 'count', index: 0, delta: -1 }), { type: 'act', op: 'count', index: 0, delta: -1 });
+  assert.strictEqual(P.parseViewerMessage({ type: 'act', op: 'count', index: 0, delta: 5 }), null);
+  assert.strictEqual(P.parseViewerMessage({ type: 'act', op: 'count', index: -1, delta: 1 }), null);
+  assert.deepStrictEqual(P.parseViewerMessage({ type: 'act', op: 'confirm', yes: true }), { type: 'act', op: 'confirm', yes: true });
+  assert.strictEqual(P.parseViewerMessage({ type: 'act', op: 'confirm' }), null);
+  for (const op of ['nudge', 'reject', 'check', 'menu']) {
+    assert.deepStrictEqual(P.parseViewerMessage({ type: 'act', op }), { type: 'act', op });
+  }
+  assert.strictEqual(P.parseViewerMessage({ type: 'act', op: 'hack' }), null);
+  assert.deepStrictEqual(P.parseHostMessage({ type: 'flash', color: 'red' }), { type: 'flash', color: 'red' });
+  assert.strictEqual(P.parseHostMessage({ type: 'flash', color: 'blue' }), null);
+  assert.deepStrictEqual(P.parseHostMessage({ type: 'menu', categories: [{ label: '심판', items: ['a'] }] }),
+    { type: 'menu', categories: [{ label: '심판', items: ['a'] }] });
+  assert.strictEqual(P.parseHostMessage({ type: 'menu', categories: [{ label: 1 }] }), null);
+  assert.deepStrictEqual(P.parseHostMessage({ type: 'saved', ok: true, text: '저장됨' }), { type: 'saved', ok: true, text: '저장됨' });
+  const st = { ...P.emptyState('x'), confirm: { top: true, bottom: false } };
+  assert.ok(P.parseHostMessage({ type: 'state', state: st }));
+  assert.strictEqual(P.parseHostMessage({ type: 'state', state: { ...st, confirm: { top: 1 } } }), null);
 });

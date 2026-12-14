@@ -9,7 +9,10 @@ const bridge = window.api || {
       chzzk: { allowGuest: true },
       peer: window.NegoNet.peerOptionsFrom(location.search),
     },
-    categories: [],
+    categories: [
+      { label: '심판', file: 'judge.json', items: ['융화재료 200개 역훈지주기', '융화재료 100개 역훈지주기'] },
+      { label: '로아', file: 'loa.json', items: ['생기 2.1 (도약여부 톱톱단픽)', '생기 1.2만 (도약여부 톱톱단픽)'] },
+    ],
   }),
   saveData: async () => ({ ok: true }),
   saveCapture: async (rect, name) => ({ file: `(미리보기) ${name}.png` }),
@@ -25,22 +28,25 @@ const bridge = window.api || {
 const P = window.NegoProtocol;
 const HELLO_TIMEOUT_MS = 15000;      // 들어온 뒤 이 시간 안에 로그인 확인이 안 되면 내보냄
 const CHAT_BURST = { count: 6, ms: 4000 }; // 시청자 채팅 도배 막기: 4초에 6개까지
+const ACT_BURST = { count: 12, ms: 4000 }; // 시청자 버튼 연타 막기: 4초에 12번까지
 
 // ---------- 상태 ----------
 let config = {};
 let state = P.emptyState('');  // 위 = 시청자 칸, 아래 = 방송인 칸 (방송인 프로그램이 기준)
-const ui = { lastChecked: null };
 const net = {
   room: null,      // 열린 방 (NegoNet.openRoom 결과)
   viewer: null,    // 들어온 시청자 연결 (1명만)
   ready: false,    // 시청자 치지직 확인까지 끝났는지
   helloTimer: null,
   chatTimes: [],
+  actTimes: [],
 };
 
 const $ = (sel) => document.querySelector(sel);
 let board;
 let chat;
+let picker;
+let confirmBox;
 
 // ---------- 초기화 ----------
 async function init() {
@@ -52,7 +58,13 @@ async function init() {
   board = NegoBoard.create($('#board'), {
     mySide: 'bottom',
     placeholder: config.topPlaceholder || 'OOO',
-    onButton: () => toast('버튼 기능은 다음 업데이트에서 연결돼요'),
+    onButton: onHostButton,
+    onCount: (side, index, delta) => queueAction('bottom', { op: 'count', index, delta }),
+  });
+  picker = NegoPicker.create({ onPick: (label) => queueAction('bottom', { op: 'add', label }) });
+  confirmBox = NegoConfirm.create({
+    mySide: 'bottom',
+    onAnswer: (yes) => queueAction('bottom', { op: 'confirm', yes }),
   });
   chat = NegoChat.create($('#chat'), {
     onSend: sendHostChat,
@@ -65,8 +77,6 @@ async function init() {
   // 코드는 방송 화면에 그대로 보이지 않게 흐리게 시작. 누르면 보이기/숨기기
   $('#roomCode').addEventListener('click', () => $('#roomCode').classList.toggle('hide-code'));
 
-  $('#confirmNo').addEventListener('click', cancelConfirm);
-  $('#confirmYes').addEventListener('click', confirmAndSave);
   initEditor();
   bridge.onEditItems(openEditor);
   bridge.onToast(toast);
@@ -82,7 +92,9 @@ async function init() {
   await applyImages();
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { cancelConfirm(); closeEditor(); closeAbout(); }
+    if (e.key !== 'Escape') return;
+    if (confirmBox.isOpen()) queueAction('bottom', { op: 'confirm', yes: false }); // Esc = 거절
+    picker.close(); closeEditor(); closeAbout();
   });
   window.addEventListener('beforeunload', () => { if (net.room) net.room.close(); });
 
@@ -92,9 +104,54 @@ async function init() {
 // 화면을 다시 그리고, 시청자에게도 같은 상태를 보냄
 function render() {
   board.render(state);
-  if (net.room && net.viewer && net.ready) net.room.send(net.viewer, { type: 'state', state });
-  // 확정 팝업이 떠 있는데 체크가 풀리면 닫기
-  if (!$('#confirmModal').hidden && !(state.checks.top && state.checks.bottom)) closeConfirm();
+  if (state.confirm) confirmBox.setNote(`${saveBaseName()}.png 로 저장돼요`);
+  confirmBox.render(state);
+  sendViewer({ type: 'state', state });
+}
+
+const viewerOn = () => Boolean(net.room && net.viewer && net.ready);
+function sendViewer(msg) { if (viewerOn()) net.room.send(net.viewer, msg); }
+
+// ---------- 버튼 ----------
+// 방송인 버튼도 시청자 버튼도 모두 여기서 차례대로 처리 (P.applyAction 규칙)
+let actionQueue = Promise.resolve();
+function queueAction(side, a) {
+  actionQueue = actionQueue.then(() => doAction(side, a)).catch((err) => {
+    console.error(err);
+    toast('처리 중 오류: ' + err.message);
+  });
+  return actionQueue;
+}
+
+// [추가] 팝업에 나오는 항목 (팝업을 열 때마다 파일을 새로 읽음)
+async function loadMenu() {
+  const { categories } = await bridge.loadData();
+  return (categories || []).map((c) => ({ label: String(c.label), items: (c.items || []).map(String) }));
+}
+
+async function doAction(side, a) {
+  let labels = null;
+  if (a.op === 'add') labels = new Set((await loadMenu()).flatMap((c) => c.items));
+  const r = P.applyAction(state, side, a, labels);
+  if (r.changed) {
+    state = r.state;
+    render();
+  }
+  for (const e of r.effects) {
+    if (e.flash) {
+      board.flash(e.flash);
+      sendViewer({ type: 'flash', color: e.flash });
+    }
+    if (e.save) await saveDeal(); // eslint-disable-line no-await-in-loop
+  }
+}
+
+async function onHostButton(side, kind) {
+  if (side !== 'bottom') return;
+  if (kind === 'add') picker.open(await loadMenu());
+  else if (kind === 'plus') queueAction('bottom', { op: 'nudge' });
+  else if (kind === 'x') queueAction('bottom', { op: 'reject' });
+  else if (kind === 'check') queueAction('bottom', { op: 'check' });
 }
 
 // ---------- 서버 (방) ----------
@@ -145,7 +202,7 @@ function closeServer(quiet = false) {
   const hadViewer = net.ready;
   net.viewer = null;
   net.ready = false;
-  state.names.top = '';
+  clearViewerSide();
   render();
   chat.setEnabled(false);
   $('#roomCode').hidden = true;
@@ -153,6 +210,14 @@ function closeServer(quiet = false) {
   $('#closeServer').hidden = true;
   setStatus('서버가 닫혀 있어요');
   if (hadViewer && !quiet) chat.add({ from: 'system', text: '서버를 닫았어요' });
+}
+
+// 시청자가 나가면 시청자 칸(이름·항목)을 비우고 체크·확인 팝업도 풀기
+function clearViewerSide() {
+  state.names.top = '';
+  state.items.top = [];
+  state.checks = { top: false, bottom: false };
+  state.confirm = null;
 }
 
 function rejectViewer(conn, reason) {
@@ -167,6 +232,7 @@ function onViewerConnect(conn) {
   net.viewer = conn;
   net.ready = false;
   net.chatTimes = [];
+  net.actTimes = [];
   setStatus('시청자 확인 중…');
   clearTimeout(net.helloTimer);
   net.helloTimer = setTimeout(() => {
@@ -213,6 +279,16 @@ async function onViewerMessage(conn, data) {
     return;
   }
 
+  if (m.type === 'act' && net.ready) {
+    const now = Date.now();
+    net.actTimes = net.actTimes.filter((t) => now - t < ACT_BURST.ms);
+    if (net.actTimes.length >= ACT_BURST.count) return; // 연타는 버림
+    net.actTimes.push(now);
+    if (m.op === 'menu') net.room.send(conn, { type: 'menu', categories: await loadMenu() });
+    else queueAction('top', m);
+    return;
+  }
+
   if (m.type === 'chat' && net.ready) {
     const now = Date.now();
     net.chatTimes = net.chatTimes.filter((t) => now - t < CHAT_BURST.ms);
@@ -231,7 +307,7 @@ function onViewerLeave(conn) {
   const wasReady = net.ready;
   net.viewer = null;
   net.ready = false;
-  state.names.top = '';
+  clearViewerSide();
   render();
   chat.setEnabled(false);
   if (net.room) setStatus('시청자를 기다리는 중 (코드를 눌러서 보기)');
@@ -288,7 +364,7 @@ function initEditor() {
 }
 
 async function openEditor() {
-  cancelConfirm();
+  picker.close();
   const { categories } = await bridge.loadData();
   editor.draft = categories.map((c) => ({ label: c.label, file: c.file, items: [...c.items] }));
   editor.selected = 0;
@@ -435,7 +511,7 @@ async function applyImages() {
 
   // [GIF 버튼] 확정 팝업 버튼 안 이모티콘 (지금은 꺼져 있음)
   // 켜는 법: data/img 에 때려쳐.gif, 초우마이.gif 를 넣고
-  //          아래 4줄 주석을 풀고, renderer/index.html 의 [GIF 버튼] <img> 두 줄 주석도 같이 풀기
+  //          아래 4줄 주석만 풀면 됨 (<img> 자리는 web/shared/confirm.js 에 이미 있음)
   // 파일 이름을 바꾸고 싶으면 main.js 의 IMAGES 에서 바꾸면 됨
   // await Promise.all([
   //   setupButtonGif('#confirmNo', '#gifCancel', imgs.cancel),     // 취소 버튼 ← 때려쳐.gif
@@ -504,47 +580,38 @@ async function setupButtonGif(btnSel, imgSel, dataUrl) {
   }
 }
 
-// ---------- 체크 & 확정 ----------
-// [체크] 버튼 기능을 연결하면 양쪽 체크가 모두 켜졌을 때 openConfirm() 을 부름
-// eslint-disable-next-line no-unused-vars
-function openConfirm() {
+// ---------- 확정 → 이미지 저장 ----------
+function saveBaseName() {
   const safe = state.names.top.replace(/[\\/:*?"<>|\r\n\t]/g, '').trim() || '협상';
-  $('#confirmFile').textContent = `${safe}_${today()}.png 로 저장됩니다`;
-  $('#confirmModal').hidden = false;
+  return `${safe}_${today()}`;
 }
 
-// 확정 팝업에서 [취소] (또는 Esc): 마지막에 누른 체크를 다시 해제
-function cancelConfirm() {
-  if ($('#confirmModal').hidden) return;
-  closeConfirm();
-  const side = ui.lastChecked;
-  if (side && state.checks[side]) {
-    state.checks[side] = false;
-    render();
-  }
-}
-
-function closeConfirm() {
-  $('#confirmModal').hidden = true;
-}
-
-async function confirmAndSave() {
-  closeConfirm();
-  document.body.classList.add('capturing'); // 전체 삭제 버튼 등 저장 이미지에 안 나올 것 숨김
+// 둘 다 [진행] 을 누르면 표만 이미지로 저장 (방송인 PC 의 저장 폴더). 저장 뒤 체크는 풀림
+async function saveDeal() {
+  picker.close();
+  document.body.classList.add('capturing');
+  board.render(state, { plain: true }); // 내 칸 −/+ 버튼 없이 개수만
   // 팝업이 화면에서 사라진 뒤에 캡처되도록 두 프레임 기다림
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
   const r = $('#board').getBoundingClientRect();
   const rect = { x: r.left, y: r.top, width: r.width, height: r.height };
+  let result;
   try {
     const { file } = await bridge.saveCapture(rect, state.names.top.trim());
     toast(`저장됨: ${file}`);
+    result = { type: 'saved', ok: true, text: '협상이 확정돼서 방송인 PC 에 이미지로 저장됐어요' };
   } catch (err) {
     console.error(err);
     toast('저장 실패: ' + err.message);
+    result = { type: 'saved', ok: false, text: '협상은 확정됐지만 이미지 저장에 실패했어요' };
   } finally {
     document.body.classList.remove('capturing');
   }
+  state.checks = { top: false, bottom: false };
+  render();
+  sendViewer(result);
+  systemChat(result.ok ? '협상 확정! 이미지로 저장했어요' : '협상 확정 (이미지 저장 실패)');
 }
 
 function today() {

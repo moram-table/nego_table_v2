@@ -5,7 +5,7 @@
   if (typeof module === 'object' && module.exports) module.exports = P;
   else root.NegoProtocol = P;
 })(typeof self !== 'undefined' ? self : this, function () {
-  const PROTO_VERSION = 1;
+  const PROTO_VERSION = 2; // 메시지 규칙이 바뀌면 올림 (예전 페이지는 새로고침 안내)
   const PEER_PREFIX = 'nego-table-v2-'; // PeerJS 아이디 = 이 글자 + 방 코드
   const CHAT_MAX = 200;                 // 채팅 한 번에 최대 글자 수
   const NAME_MAX = 40;
@@ -28,6 +28,7 @@
       names: { top: '', bottom: String(bottomName) },
       items: { top: [], bottom: [] },
       checks: { top: false, bottom: false },
+      confirm: null, // 확인 팝업: null = 닫힘, { top, bottom } = 열림 (true = [진행] 누름)
     };
   }
 
@@ -43,8 +44,12 @@
       .slice(0, CHAT_MAX);
   }
 
+  const validConfirm = (c) => c === null || c === undefined ||
+    (isObj(c) && typeof c.top === 'boolean' && typeof c.bottom === 'boolean');
+
   function validState(s) {
     if (!isObj(s) || !isObj(s.names) || !isObj(s.items) || !isObj(s.checks)) return false;
+    if (!validConfirm(s.confirm)) return false;
     return SIDES.every((side) =>
       typeof s.names[side] === 'string' &&
       typeof s.checks[side] === 'boolean' &&
@@ -68,7 +73,98 @@
       const text = cleanChat(m.text);
       return text ? { type: 'chat', text } : null;
     }
+    if (m.type === 'act') return parseAction(m);
     return null;
+  }
+
+  // 버튼 동작 (시청자가 보낸 것도, 방송인이 누른 것도 같은 모양)
+  //   add {label}  : [추가] 팝업에서 항목 고름
+  //   count {index, delta:±1} : 내 칸 항목 개수 조절 (0 이 되면 삭제)
+  //   nudge : [+]  너도 추가해줘 (초록 깜빡임)
+  //   reject : [X] 거래 안 함 (빨간 깜빡임, 양쪽 체크 해제)
+  //   check : [체크] 켜기/끄기
+  //   confirm {yes} : 확인 팝업에서 [진행]/[거절]
+  //   menu : [추가] 팝업에 쓸 항목 목록 요청 (시청자만)
+  function parseAction(m) {
+    switch (m.op) {
+      case 'add': {
+        const label = str(m.label, CHAT_MAX);
+        return label ? { type: 'act', op: 'add', label } : null;
+      }
+      case 'count':
+        if (!Number.isInteger(m.index) || m.index < 0 || (m.delta !== 1 && m.delta !== -1)) return null;
+        return { type: 'act', op: 'count', index: m.index, delta: m.delta };
+      case 'confirm':
+        return typeof m.yes === 'boolean' ? { type: 'act', op: 'confirm', yes: m.yes } : null;
+      case 'nudge': case 'reject': case 'check': case 'menu':
+        return { type: 'act', op: m.op };
+      default:
+        return null;
+    }
+  }
+
+  // 버튼 하나를 처리한 새 상태를 돌려줌 (원래 state 는 그대로)
+  // side: 누른 쪽 ('top' 시청자 / 'bottom' 방송인), labels: [추가] 로 고를 수 있는 항목 이름 Set
+  // 결과: { state, changed, effects: [{ flash: 'green'|'red' } | { save: true }] }
+  function applyAction(state, side, a, labels) {
+    const st = JSON.parse(JSON.stringify(state));
+    if (st.confirm === undefined) st.confirm = null;
+    const other = side === 'top' ? 'bottom' : 'top';
+    const same = { state, changed: false, effects: [] };
+    const done = (effects = []) => ({ state: st, changed: true, effects });
+    const uncheckAll = () => { st.checks.top = false; st.checks.bottom = false; };
+    const list = st.items[side];
+
+    switch (a.op) {
+      case 'add': {
+        if (st.confirm || !labels || !labels.has(a.label)) return same;
+        const found = list.find((it) => it.label === a.label);
+        if (found) found.count += 1;
+        else list.push({ label: a.label, count: 1 });
+        uncheckAll(); // 조건이 바뀌었으니 다시 확인 받기
+        return done();
+      }
+      case 'count': {
+        if (st.confirm || !list[a.index]) return same;
+        list[a.index].count += a.delta;
+        if (list[a.index].count <= 0) list.splice(a.index, 1);
+        uncheckAll();
+        return done();
+      }
+      case 'nudge':
+        return { state, changed: false, effects: [{ flash: 'green' }] };
+      case 'reject':
+        uncheckAll();
+        st.confirm = null;
+        return done([{ flash: 'red' }]);
+      case 'check':
+        if (st.confirm) return same;
+        st.checks[side] = !st.checks[side];
+        if (st.checks[side] && st.checks[other]) st.confirm = { top: false, bottom: false };
+        return done();
+      case 'confirm': {
+        if (!st.confirm) return same;
+        if (!a.yes) {
+          st.confirm = null;
+          st.checks[side] = false;
+          return done();
+        }
+        st.confirm[side] = true;
+        if (st.confirm.top && st.confirm.bottom) {
+          st.confirm = null; // 저장 이미지에는 팝업 없이, 체크는 켜진 채로
+          return done([{ save: true }]);
+        }
+        return done();
+      }
+      default:
+        return same;
+    }
+  }
+
+  function validMenu(c) {
+    return Array.isArray(c) && c.length <= 100 && c.every((cat) =>
+      isObj(cat) && typeof cat.label === 'string' && Array.isArray(cat.items) &&
+      cat.items.length <= 500 && cat.items.every((it) => typeof it === 'string'));
   }
 
   // 방송인 → 시청자
@@ -81,6 +177,14 @@
         return { type: 'welcome', name: str(m.name, NAME_MAX) };
       case 'reject':
         return { type: 'reject', reason: str(m.reason, CHAT_MAX) };
+      case 'flash':
+        return m.color === 'green' || m.color === 'red' ? { type: 'flash', color: m.color } : null;
+      case 'menu':
+        return validMenu(m.categories)
+          ? { type: 'menu', categories: m.categories.map((c) => ({ label: c.label, items: c.items })) }
+          : null;
+      case 'saved':
+        return { type: 'saved', ok: m.ok === true, text: str(m.text, CHAT_MAX) };
       case 'chat': {
         if (!['host', 'viewer', 'system'].includes(m.from)) return null;
         const text = cleanChat(m.text);
@@ -95,6 +199,6 @@
   return {
     PROTO_VERSION, PEER_PREFIX, CHAT_MAX, NAME_MAX,
     makeRoomCode, isRoomCode, peerIdFor, emptyState, cleanChat,
-    parseViewerMessage, parseHostMessage,
+    parseViewerMessage, parseHostMessage, applyAction,
   };
 });

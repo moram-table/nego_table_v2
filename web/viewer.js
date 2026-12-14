@@ -21,17 +21,37 @@
   let conn = null;          // 방송인과의 연결
   let rejectReason = '';    // 방송인이 거절한 이유 (연결이 끊길 때 보여줌)
 
+  let pickerWaiting = false; // [추가] 를 누르고 방송인에게 항목 목록을 기다리는 중
+  const act = (a) => conn && conn.send({ type: 'act', ...a });
+
   const board = NegoBoard.create($('#board'), {
     mySide: 'top',
     placeholder: '내 닉네임',
-    onButton: () => toast('버튼 기능은 다음 업데이트에서 연결돼요'),
+    onButton: (side, kind) => {
+      if (side !== 'top') return;
+      if (!conn) { toast('먼저 접속하세요'); return; }
+      if (kind === 'add') { pickerWaiting = true; act({ op: 'menu' }); } // 목록이 오면 팝업 열림
+      else if (kind === 'plus') act({ op: 'nudge' });
+      else if (kind === 'x') act({ op: 'reject' });
+      else if (kind === 'check') act({ op: 'check' });
+    },
+    onCount: (side, index, delta) => act({ op: 'count', index, delta }),
   });
+  const picker = NegoPicker.create({ onPick: (label) => act({ op: 'add', label }) });
+  const confirmBox = NegoConfirm.create({ mySide: 'top', onAnswer: (yes) => act({ op: 'confirm', yes }) });
+  confirmBox.setNote('둘 다 [진행] 을 누르면 방송인 PC 에 이미지로 저장돼요');
   const chat = NegoChat.create($('#chat'), {
     onSend: (text) => conn && conn.send({ type: 'chat', text }),
     emptyText: '접속하면 방송인과 채팅할 수 있어요',
   });
 
-  function resetBoard() { board.render(P.emptyState('')); }
+  function resetBoard() {
+    const st = P.emptyState('');
+    board.render(st);
+    confirmBox.render(st);
+    picker.close();
+    pickerWaiting = false;
+  }
 
   function redirectUri() {
     return CFG.redirectUri || `${location.origin}${location.pathname}`;
@@ -125,6 +145,15 @@
       $('#roomStatus').textContent = `${m.name} 님으로 접속했어요`;
     } else if (m.type === 'state') {
       board.render(m.state);
+      confirmBox.render(m.state);
+      if (m.state.confirm) picker.close();
+    } else if (m.type === 'flash') {
+      board.flash(m.color);
+    } else if (m.type === 'menu') {
+      if (pickerWaiting) picker.open(m.categories);
+      pickerWaiting = false;
+    } else if (m.type === 'saved') {
+      toast(m.text);
     } else if (m.type === 'chat') {
       chat.add(m);
     } else if (m.type === 'reject') {
@@ -152,6 +181,11 @@
     if (!CFG.chzzkClientId) { setJoinStatus('치지직 Client ID 설정이 없어요 (config.js)', true); return; }
     setJoinStatus('치지직 로그인으로 이동해요…');
     startLogin();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (confirmBox.isOpen()) act({ op: 'confirm', yes: false }); // Esc = 거절
+    picker.close();
   });
   codeInput.addEventListener('input', () => { codeInput.value = codeInput.value.replace(/\D/g, '').slice(0, 4); });
   $('#leaveBtn').addEventListener('click', () => { rejectReason = '방에서 나왔어요'; if (conn) conn.close(); });

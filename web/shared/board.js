@@ -3,10 +3,11 @@
 (function (root) {
   const ICONS = {
     plus: '<svg class="ico ico-plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16" /></svg>',
-    x: '<svg class="ico ico-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" /></svg>',
+    // X = + 를 45° 돌린 모양 (두께·크기 같음)
+    x: '<svg class="ico ico-plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16" transform="rotate(45 12 12)" /></svg>',
     check: '<svg class="ico ico-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12.5l5 5 10-11" /></svg>',
   };
-  // 버튼 4개 (지금은 모양만. 기능은 onButton 에서 연결)
+  // 버튼 4개: 추가(항목 고르기) / +(너도 추가해줘) / X(거래 안 함) / 체크(진행)
   const BUTTONS = [
     { kind: 'add', label: '추가', html: '<span class="txt">추가</span>' },
     { kind: 'plus', label: '+', html: ICONS.plus },
@@ -47,34 +48,66 @@
     return wrap;
   }
 
-  // el: 표를 넣을 <main class="board"> / opts: { mySide: 'top'|'bottom', placeholder, onButton(side, kind) }
+  // 내 칸 항목: v1 처럼 [× 또는 −] [개수] [+]
+  function counter(side, index, count, onCount) {
+    const box = document.createElement('div');
+    box.className = 'counter';
+    const minus = document.createElement('button');
+    minus.textContent = count === 1 ? '×' : '−';
+    minus.title = count === 1 ? '삭제' : '하나 빼기';
+    minus.addEventListener('click', () => onCount && onCount(side, index, -1));
+    const num = document.createElement('span');
+    num.textContent = count;
+    const plus = document.createElement('button');
+    plus.textContent = '+';
+    plus.title = '하나 더하기';
+    plus.addEventListener('click', () => onCount && onCount(side, index, 1));
+    box.append(minus, num, plus);
+    return box;
+  }
+
+  // el: 표를 넣을 <main class="board">
+  // opts: { mySide: 'top'|'bottom', placeholder, onButton(side, kind), onCount(side, index, delta) }
   function create(el, opts) {
     el.innerHTML = '';
     const divider = document.createElement('hr');
     divider.className = 'divider';
     el.append(bar('top', opts), itemsBox('top'), divider, itemsBox('bottom'), bar('bottom', opts));
 
-    function render(state) {
+    // plain: 저장 이미지용 (내 칸도 개수만 표시)
+    function render(state, { plain = false } = {}) {
       ['top', 'bottom'].forEach((side) => {
         el.querySelector(`.bar[data-side="${side}"] .name`).textContent = state.names[side] || '';
         el.querySelector(`.bar[data-side="${side}"] .bar-btn.check`).classList.toggle('on', Boolean(state.checks[side]));
         const box = el.querySelector(`.items[data-side="${side}"]`);
         box.innerHTML = '';
-        state.items[side].forEach((item) => {
+        state.items[side].forEach((item, i) => {
           const row = document.createElement('div');
           row.className = 'row';
           const label = document.createElement('span');
           label.className = 'label';
           label.textContent = item.label;
-          const count = document.createElement('span');
-          count.className = 'count';
-          count.textContent = `× ${item.count}`;
-          row.append(label, count);
+          if (side === opts.mySide && !plain) {
+            row.append(label, counter(side, i, item.count, opts.onCount));
+          } else {
+            const count = document.createElement('span');
+            count.className = 'count';
+            count.textContent = `× ${item.count}`;
+            row.append(label, count);
+          }
           box.append(row);
         });
       });
     }
-    return { render };
+    // 표 테두리 깜빡임: 'green' ([+] 너도 추가해줘) / 'red' ([X] 거래 안 함). 누를 때마다 처음부터
+    function flash(color) {
+      el.classList.remove('flash-green', 'flash-red');
+      void el.offsetWidth; // 애니메이션 다시 시작
+      el.classList.add(`flash-${color}`);
+    }
+    el.addEventListener('animationend', () => el.classList.remove('flash-green', 'flash-red'));
+
+    return { render, flash };
   }
 
   root.NegoBoard = { create };

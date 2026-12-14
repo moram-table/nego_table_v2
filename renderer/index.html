@@ -57,29 +57,7 @@
     </div>
   </div>
 
-  <!-- 확정 팝업 ([체크] 버튼 기능을 연결할 때 사용) -->
-  <div class="modal" id="confirmModal" hidden>
-    <div class="modal-box confirm">
-      <p class="confirm-title">협상을 확정할까요?</p>
-      <small id="confirmFile"></small>
-      <!--
-        [GIF 버튼] 버튼 안 이모티콘 (지금은 꺼져 있음)
-        켜는 법: data/img 에 때려쳐.gif, 초우마이.gif 를 넣고
-                 아래 두 줄의 <img ... /> 주석을 풀고,
-                 renderer/app.js 의 [GIF 버튼] 부분 주석도 같이 풀기
-      -->
-      <div class="confirm-actions">
-        <button id="confirmNo" class="btn big-btn">
-          <!-- <img id="gifCancel" class="btn-gif" alt="" hidden /> -->
-          <span>취소</span>
-        </button>
-        <button id="confirmYes" class="btn big-btn primary">
-          <!-- <img id="gifConfirm" class="btn-gif" alt="" hidden /> -->
-          <span>확정</span>
-        </button>
-      </div>
-    </div>
-  </div>
+  <!-- [추가] 항목 선택 팝업, 확정 팝업은 web/shared/picker.js, confirm.js 가 만듦 -->
 
   <!-- 정보 팝업 (메뉴 > 정보): 이미지·글꼴 출처. 내용은 renderer/credits.js 에서 수정 -->
   <div class="modal" id="aboutModal" hidden>
@@ -105,6 +83,8 @@
   <script src="../web/shared/net.js"></script>
   <script src="../web/shared/board.js"></script>
   <script src="../web/shared/chat.js"></script>
+  <script src="../web/shared/picker.js"></script>
+  <script src="../web/shared/confirm.js"></script>
   <script src="credits.js"></script>
   <script src="app.js"></script>
 </body>

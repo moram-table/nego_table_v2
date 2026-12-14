@@ -118,7 +118,6 @@ button { font-family: inherit; color: inherit; }
 }
 .ico-plus  { width: 66px; height: 66px; stroke-width: 3; }
 .ico-check { width: 60px; height: 60px; stroke-width: 3; }
-.ico-x     { width: 46px; height: 46px; stroke-width: 3; }
 .ico-plus  { width: 56px; height: 56px; }
 .bar-btn:hover:not(:disabled) .ico,
 .bar-btn:hover:not(:disabled) .txt { transform: scale(1.08); }
@@ -165,6 +164,36 @@ button { font-family: inherit; color: inherit; }
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
+}
+.counter {
+  flex-shrink: 0;
+  display: inline-grid;
+  grid-template-columns: 50px 72px 50px;
+  height: 40px;
+  border: 2px solid var(--brown);
+  border-radius: 12px;
+  background: var(--counter);
+  overflow: hidden;
+}
+.counter button,
+.counter span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 22px var(--font-title);
+}
+.counter button {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  color: var(--brown);
+}
+.counter button:hover { background: rgba(201, 139, 78, .18); }
+.counter span {
+  border-left: 2px dashed var(--brown-soft);
+  border-right: 2px dashed var(--brown-soft);
+  color: var(--brown-dark);
 }
 .row .count {
   flex-shrink: 0;
@@ -552,3 +581,27 @@ button { font-family: inherit; color: inherit; }
 
 /* 저장 이미지에는 표만 */
 body.capturing .side { visibility: hidden; }
+
+/* ---------- 표 테두리 깜빡임 ([+] 초록 / [X] 빨강) ---------- */
+.board.flash-green { animation: flash-green .45s ease-in-out 3; }
+.board.flash-red   { animation: flash-red .45s ease-in-out 3; }
+@keyframes flash-green {
+  50% {
+    border-color: #7fcf6a;
+    box-shadow: 0 0 0 4px rgba(150, 220, 130, .55), 0 0 28px rgba(150, 220, 130, .85), 0 6px 0 rgba(91, 58, 34, .22);
+  }
+}
+@keyframes flash-red {
+  50% {
+    border-color: #d8432c;
+    box-shadow: 0 0 0 4px rgba(230, 80, 55, .5), 0 0 28px rgba(230, 80, 55, .8), 0 6px 0 rgba(91, 58, 34, .22);
+  }
+}
+
+/* ---------- 확인 팝업: 양쪽 대답 ---------- */
+.confirm-who { display: flex; justify-content: center; gap: 28px; margin-top: 14px; font: 18px var(--font-title); }
+.confirm-who .yes { color: var(--check-on); }
+.confirm-who .wait { color: rgba(74, 46, 26, .5); }
+
+/* 저장 이미지에서는 양쪽 버튼을 똑같이 (상대 칸 버튼도 흐리지 않게) */
+body.capturing .bar-btn:disabled { opacity: 1; }

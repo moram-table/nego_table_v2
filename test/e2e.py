@@ -99,6 +99,79 @@ def main():
             expect(viewer.locator('.chat-msg.host').last).to_contain_text('이게모람어서오세요')
             print('OK 채팅')
 
+            # 5-1) [추가]: 시청자가 방송인 목록에서 고름 → 양쪽에 표시
+            TOP = '.items[data-side="top"]'
+            BOT = '.items[data-side="bottom"]'
+            def btn(p, side, kind):
+                p.click(f'.bar[data-side="{side}"] .bar-btn.{kind}')
+            btn(viewer, 'top', 'add')
+            expect(viewer.locator('#pickerModal')).to_be_visible(timeout=5000)
+            viewer.click('.acc-head >> text=로아')
+            viewer.click('.acc-item >> text=생기 2.1 (도약여부 톱톱단픽)')
+            expect(host.locator(f'{TOP} .row')).to_have_count(1)
+            expect(host.locator(f'{TOP} .row .count')).to_have_text('× 1')
+            expect(viewer.locator(f'{TOP} .row .counter span')).to_have_text('1')  # 내 칸은 카운터
+            viewer.click(f'{TOP} .row .counter button >> text=+')
+            expect(host.locator(f'{TOP} .row .count')).to_have_text('× 2')
+            btn(host, 'bottom', 'add')
+            host.click('.acc-head >> text=심판')
+            host.click('.acc-item >> text=융화재료 200개 역훈지주기')
+            expect(viewer.locator(f'{BOT} .row .count')).to_have_text('× 1')
+            print('OK 추가 / 개수')
+
+            # 5-2) [+] 초록, [X] 빨강 깜빡임 (양쪽)
+            btn(host, 'bottom', 'plus')
+            expect(viewer.locator('#board')).to_have_class('board flash-green', timeout=3000)
+            expect(host.locator('#board')).to_have_class('board flash-green')
+            viewer.screenshot(path=f'{SHOTS}/7_viewer_flash_green.png')
+            expect(viewer.locator('#board')).to_have_class('board', timeout=5000)
+            # 체크한 뒤 X → 빨강 + 체크 해제
+            btn(host, 'bottom', 'check')
+            expect(viewer.locator('.bar[data-side="bottom"] .bar-btn.check')).to_have_class('bar-btn check on')
+            btn(viewer, 'top', 'x')
+            expect(host.locator('#board')).to_have_class('board flash-red', timeout=3000)
+            expect(viewer.locator('#board')).to_have_class('board flash-red')
+            host.screenshot(path=f'{SHOTS}/8_host_flash_red.png')
+            expect(host.locator('.bar[data-side="bottom"] .bar-btn.check')).to_have_class('bar-btn check')
+            print('OK 깜빡임, X 로 체크 해제')
+
+            # 5-3) 체크 후 항목이 바뀌면 체크 해제
+            btn(viewer, 'top', 'check')
+            expect(host.locator('.bar[data-side="top"] .bar-btn.check')).to_have_class('bar-btn check on')
+            host.click(f'{BOT} .row .counter button >> text=+')
+            expect(host.locator('.bar[data-side="top"] .bar-btn.check')).to_have_class('bar-btn check')
+            print('OK 항목 바뀌면 체크 해제')
+
+            # 5-4) 둘 다 체크 → 양쪽 확인 팝업 → 거절
+            btn(viewer, 'top', 'check'); btn(host, 'bottom', 'check')
+            expect(viewer.locator('#confirmModal')).to_be_visible(timeout=5000)
+            expect(host.locator('#confirmModal')).to_be_visible()
+            host.click('#confirmNo')
+            expect(viewer.locator('#confirmModal')).to_be_hidden(timeout=5000)
+            expect(host.locator('.bar[data-side="bottom"] .bar-btn.check')).to_have_class('bar-btn check')
+            expect(host.locator('.bar[data-side="top"] .bar-btn.check')).to_have_class('bar-btn check on')
+            print('OK 확인 팝업 거절')
+
+            # 5-5) 다시 체크 → 둘 다 진행 → 저장
+            btn(host, 'bottom', 'check')
+            expect(viewer.locator('#confirmModal')).to_be_visible(timeout=5000)
+            viewer.click('#confirmYes')
+            expect(host.locator('#confirmModal .them')).to_contain_text('진행', timeout=5000)
+            expect(viewer.locator('#confirmYes')).to_be_disabled()
+            host.screenshot(path=f'{SHOTS}/9_host_confirm.png')
+            host.click('#confirmYes')
+            expect(host.locator('#toast')).to_contain_text('저장됨', timeout=5000)
+            expect(viewer.locator('#toast')).to_contain_text('저장됐어요', timeout=5000)
+            expect(viewer.locator('#confirmModal')).to_be_hidden()
+            expect(host.locator('.bar[data-side="top"] .bar-btn.check')).to_have_class('bar-btn check')
+            print('OK 둘 다 진행 → 저장')
+
+            # 5-6) 내 칸 마지막 개 × → 삭제
+            viewer.click(f'{TOP} .row .counter button >> nth=0')  # 2 → 1
+            viewer.click(f'{TOP} .row .counter button >> nth=0')  # 1 → 삭제
+            expect(host.locator(f'{TOP} .row')).to_have_count(0)
+            print('OK 항목 삭제')
+
             # 6) 두 번째 시청자는 거절, 첫 시청자 유지
             second = page(VIEWER_URL + '&guest=1')
             second.fill('#codeInput', code)
