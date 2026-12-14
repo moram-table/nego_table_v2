@@ -111,10 +111,8 @@ def main():
             expect(host.locator(f'{TOP} .row')).to_have_count(1)
             expect(host.locator(f'{TOP} .row .count')).to_have_text('× 1')
             expect(viewer.locator(f'{TOP} .row .counter span')).to_have_text('1')  # 내 칸은 카운터
-            viewer.locator(f'{TOP} .row .counter').screenshot(path=f'{SHOTS}/counter_1.png')
             viewer.click(f'{TOP} .row .counter button[data-kind="plus"]')
             expect(host.locator(f'{TOP} .row .count')).to_have_text('× 2')
-            viewer.locator(f'{TOP} .row .counter').screenshot(path=f'{SHOTS}/counter_2.png')
             btn(host, 'bottom', 'add')
             host.click('.acc-head >> text=심판')
             host.click('.acc-item >> text=융화재료 200개 역훈지주기')

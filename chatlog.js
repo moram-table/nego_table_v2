@@ -1,4 +1,4 @@
-// 협상 확정 때 이미지와 함께 저장하는 채팅 기록 (방송인 프로그램 메인 프로세스)
+// 협상 확정 때 이미지와 함께 저장하는 채팅 기록·파일 위치 (방송인 프로그램 메인 프로세스)
 const fs = require('fs');
 const path = require('path');
 
@@ -46,4 +46,11 @@ function uniqueBase(dir, base) {
   return full;
 }
 
-module.exports = { formatChatLog, uniqueBase };
+// 시청자별 폴더: 저장 폴더/시청자명 (name 은 파일 이름에 쓸 수 있게 정리된 값)
+function viewerFolder(root, name) {
+  const dir = path.join(root, name);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+module.exports = { formatChatLog, uniqueBase, viewerFolder };

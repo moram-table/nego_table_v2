@@ -48,3 +48,12 @@ test('이미지·로그 파일 이름: 둘 다 없는 번호를 같이 씀', () 
   fs.writeFileSync(path.join(dir, 'a_2.txt'), ''); // 로그만 있어도 건너뜀
   assert.strictEqual(uniqueBase(dir, 'a'), path.join(dir, 'a_3'));
 });
+
+test('시청자별 폴더: 저장 폴더/시청자명 (없으면 만듦)', () => {
+  const { viewerFolder } = require('../chatlog.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nego-'));
+  const dir = viewerFolder(root, '모람팬');
+  assert.strictEqual(dir, path.join(root, '모람팬'));
+  assert.ok(fs.statSync(dir).isDirectory());
+  assert.strictEqual(viewerFolder(root, '모람팬'), dir); // 이미 있어도 그대로
+});

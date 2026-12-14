@@ -112,7 +112,7 @@ async function init() {
 // 화면을 다시 그리고, 시청자에게도 같은 상태를 보냄
 function render() {
   board.render(state);
-  if (state.confirm) confirmBox.setNote(`${saveBaseName()}.png 로 저장돼요`);
+  if (state.confirm) confirmBox.setNote(`저장 폴더 / ${saveFolderName()} / ${saveBaseName()}.png (+ 채팅 기록 .txt)`);
   confirmBox.render(state);
   sendViewer({ type: 'state', state });
 }
@@ -592,9 +592,12 @@ async function setupButtonGif(btnSel, imgSel, dataUrl) {
 }
 
 // ---------- 확정 → 이미지 저장 ----------
+// 실제 파일 이름은 main.js 의 sanitize 가 정함 (여기는 팝업 안내용)
+function saveFolderName() {
+  return state.names.top.replace(/[\\/:*?"<>|\r\n\t]/g, '').trim().replace(/[. ]+$/, '') || '협상';
+}
 function saveBaseName() {
-  const safe = state.names.top.replace(/[\\/:*?"<>|\r\n\t]/g, '').trim() || '협상';
-  return `${safe}_${today()}`;
+  return `${saveFolderName()}_${today()}`;
 }
 
 // 둘 다 [진행] 을 누르면 표만 이미지로 저장 (방송인 PC 의 저장 폴더). 저장 뒤 체크는 풀림

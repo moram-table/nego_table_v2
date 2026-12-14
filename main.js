@@ -4,7 +4,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const fs = require('fs');
 const { fetchChzzkProfile } = require('./chzzk');
-const { formatChatLog, uniqueBase } = require('./chatlog');
+const { formatChatLog, uniqueBase, viewerFolder } = require('./chatlog');
 
 const ROOT = __dirname; // 앱 코드 위치 (exe 안에서는 읽기 전용)
 const ICON_FILE = path.join(ROOT, 'data', 'img', 'icon', '모람님.png');
@@ -111,9 +111,14 @@ function todayString() {
 }
 
 // 파일명에 쓸 수 없는 문자 제거
+// (폴더 이름으로도 쓰므로 윈도우가 싫어하는 끝의 점·공백, CON 같은 예약 이름도 피함)
 function sanitize(name) {
-  const cleaned = String(name || '').replace(/[\\/:*?"<>|\r\n\t]/g, '').trim();
-  return cleaned || '협상';
+  const cleaned = String(name || '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '')
+    .trim()
+    .replace(/[. ]+$/, '');
+  if (!cleaned) return '협상';
+  return /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(cleaned) ? `_${cleaned}` : cleaned;
 }
 
 // 저장 폴더: config.json 의 saveDir (절대경로 또는 exe 기준 상대경로)
@@ -310,7 +315,7 @@ ipcMain.handle('data:save', (event, categories) => {
 });
 
 // 렌더러가 넘겨준 영역(rect)을 캡처해 PNG 로 저장 + 같은 이름의 .txt 로 채팅 기록 저장
-// 파일 이름: 시청자이름_YYYY-MM-DD.png / .txt (같은 이름이 있으면 _2, _3 …)
+// 위치: 저장 폴더/시청자이름/시청자이름_YYYY-MM-DD.png / .txt (같은 이름이 있으면 _2, _3 …)
 ipcMain.handle('capture:save', async (event, { rect, name, log }) => {
   const image = await win.webContents.capturePage({
     x: Math.floor(rect.x),
@@ -318,7 +323,15 @@ ipcMain.handle('capture:save', async (event, { rect, name, log }) => {
     width: Math.ceil(rect.width),
     height: Math.ceil(rect.height),
   });
-  const base = uniqueBase(captureDir(), `${sanitize(name)}_${todayString()}`);
+  const who = sanitize(name);
+  let dir;
+  try {
+    dir = viewerFolder(captureDir(), who);
+  } catch (err) {
+    console.error('[capture] 시청자 폴더 만들기 실패:', err.message);
+    dir = captureDir(); // 폴더를 못 만들면 저장 폴더에 바로 저장
+  }
+  const base = uniqueBase(dir, `${who}_${todayString()}`);
   const file = `${base}.png`;
   fs.writeFileSync(file, image.toPNG());
 
