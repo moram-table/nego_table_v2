@@ -3,7 +3,7 @@
 (function (root) {
   const MAX_LINES = 300; // 오래된 줄은 지움
 
-  // el: <section class="card chat"> / opts: { onSend(text), emptyText }
+  // el: <section class="card chat"> / opts: { onSend(text), emptyText, placeholder }
   function create(el, opts) {
     el.innerHTML = '';
     const head = document.createElement('div');
@@ -16,7 +16,8 @@
     const input = document.createElement('input');
     input.type = 'text';
     input.maxLength = root.NegoProtocol.CHAT_MAX;
-    input.placeholder = '메시지 입력';
+    const placeholder = opts.placeholder || '메시지 입력';
+    input.placeholder = placeholder;
     input.autocomplete = 'off';
     input.spellcheck = false;
     const send = document.createElement('button');
@@ -66,7 +67,7 @@
     function setEnabled(on) {
       input.disabled = !on;
       send.disabled = !on;
-      input.placeholder = on ? '메시지 입력' : '연결되면 채팅할 수 있어요';
+      input.placeholder = on ? placeholder : '연결되면 채팅할 수 있어요';
     }
 
     return { add, clear, setEnabled };

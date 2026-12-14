@@ -127,7 +127,24 @@ button { font-family: inherit; color: inherit; }
 }
 .bar-btn.check.on .ico { filter: drop-shadow(0 0 6px rgba(90, 168, 62, .55)); }
 
-/* 항목 칸 */
+/* 항목 칸 + 오른쪽 위 전체 삭제 버튼 (내 칸에만, 항목이 있을 때만) */
+.clear-btn {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  z-index: 1;
+  padding: 4px 12px;
+  border: 1.5px solid var(--brown-soft);
+  border-radius: 999px;
+  background: rgba(255, 252, 245, .9);
+  color: var(--brown);
+  font: 13px var(--font-title);
+  cursor: pointer;
+  opacity: .75;
+  transition: opacity .12s, background .12s;
+}
+.clear-btn:hover { opacity: 1; background: #fff; }
+body.capturing .clear-btn { display: none !important; } /* 저장 이미지에는 안 나옴 */
 .items-wrap {
   flex: 1 1 0;           /* 위/아래 칸이 같은 높이로 고정 */
   min-height: 0;
@@ -137,7 +154,7 @@ button { font-family: inherit; color: inherit; }
 .items {
   height: 100%;
   overflow-y: auto;      /* 넘치면 칸 안에서 스크롤 */
-  padding: 18px 36px;
+  padding: 18px 120px 18px 36px; /* 오른쪽은 전체 삭제 버튼 자리 */
   display: flex;
   flex-direction: column;
   gap: 10px;

@@ -157,3 +157,47 @@ test('버튼 메시지 검사', () => {
   assert.ok(P.parseHostMessage({ type: 'state', state: st }));
   assert.strictEqual(P.parseHostMessage({ type: 'state', state: { ...st, confirm: { top: 1 } } }), null);
 });
+
+// ---------- !추가 명령, 전체 삭제 ----------
+test('채팅 명령 !추가', () => {
+  assert.deepStrictEqual(P.parseChatCommand('!추가 할모람20분'), { op: 'custom', label: '할모람20분' });
+  assert.deepStrictEqual(P.parseChatCommand('  !추가   노래 한 곡  '), { op: 'custom', label: '노래 한 곡' });
+  assert.strictEqual(P.parseChatCommand('!추가'), null);
+  assert.strictEqual(P.parseChatCommand('!추가    '), null);
+  assert.strictEqual(P.parseChatCommand('!추가할모람'), null); // 띄어쓰기 필요
+  assert.strictEqual(P.parseChatCommand('안녕 !추가 x'), null);
+  assert.strictEqual(P.parseChatCommand('!추가 ' + '가'.repeat(80)).label.length, P.CUSTOM_MAX);
+});
+
+test('custom: 목록에 없어도 추가, 같은 이름은 +1, 체크 해제', () => {
+  let r = act(base(), 'top', { op: 'check' });
+  r = act(r.state, 'top', { op: 'custom', label: '할모람20분' });
+  r = act(r.state, 'top', { op: 'custom', label: '할모람20분' });
+  assert.deepStrictEqual(r.state.items.top, [{ label: '할모람20분', count: 2 }]);
+  assert.strictEqual(r.state.checks.top, false);
+  assert.strictEqual(act(r.state, 'top', { op: 'custom', label: '  ' }).changed, false);
+});
+
+test('clear: 내 칸 전체 삭제 + 체크 해제, 비어 있으면 그대로', () => {
+  let r = act(base(), 'bottom', { op: 'add', label: '생기 2.1' });
+  r = act(r.state, 'top', { op: 'add', label: '생기 2.1' });
+  r = act(r.state, 'top', { op: 'check' });
+  r = act(r.state, 'bottom', { op: 'clear' });
+  assert.deepStrictEqual(r.state.items.bottom, []);
+  assert.strictEqual(r.state.items.top.length, 1); // 상대 칸은 그대로
+  assert.strictEqual(r.state.checks.top, false);
+  assert.strictEqual(act(r.state, 'bottom', { op: 'clear' }).changed, false);
+});
+
+test('확인 팝업 중에는 custom·clear 무시', () => {
+  let r = act(base(), 'top', { op: 'add', label: '생기 2.1' });
+  r = act(r.state, 'top', { op: 'check' });
+  r = act(r.state, 'bottom', { op: 'check' });
+  assert.strictEqual(act(r.state, 'top', { op: 'clear' }).changed, false);
+  assert.strictEqual(act(r.state, 'top', { op: 'custom', label: 'x' }).changed, false);
+});
+
+test('clear 메시지 검사', () => {
+  assert.deepStrictEqual(P.parseViewerMessage({ type: 'act', op: 'clear' }), { type: 'act', op: 'clear' });
+  assert.strictEqual(P.parseViewerMessage({ type: 'act', op: 'custom', label: 'x' }), null); // custom 은 채팅 명령으로만
+});

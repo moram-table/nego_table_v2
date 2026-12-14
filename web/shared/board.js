@@ -38,9 +38,19 @@
     return el;
   }
 
-  function itemsBox(side) {
+  function itemsBox(side, opts) {
     const wrap = document.createElement('div');
     wrap.className = 'items-wrap';
+    if (side === opts.mySide) {
+      // 전체 삭제: 확인 없이 누르면 바로 내 칸 항목을 모두 지움
+      const clear = document.createElement('button');
+      clear.className = 'clear-btn';
+      clear.dataset.side = side;
+      clear.textContent = '전체 삭제';
+      clear.hidden = true;
+      clear.addEventListener('click', () => opts.onClear && opts.onClear(side));
+      wrap.append(clear);
+    }
     const box = document.createElement('section');
     box.className = 'items';
     box.dataset.side = side;
@@ -76,18 +86,20 @@
   }
 
   // el: 표를 넣을 <main class="board">
-  // opts: { mySide: 'top'|'bottom', placeholder, onButton(side, kind), onCount(side, index, delta) }
+  // opts: { mySide: 'top'|'bottom', placeholder, onButton(side, kind), onCount(side, index, delta), onClear(side) }
   function create(el, opts) {
     el.innerHTML = '';
     const divider = document.createElement('hr');
     divider.className = 'divider';
-    el.append(bar('top', opts), itemsBox('top'), divider, itemsBox('bottom'), bar('bottom', opts));
+    el.append(bar('top', opts), itemsBox('top', opts), divider, itemsBox('bottom', opts), bar('bottom', opts));
 
     // plain: 저장 이미지용 (내 칸도 개수만 표시)
     function render(state, { plain = false } = {}) {
       ['top', 'bottom'].forEach((side) => {
         el.querySelector(`.bar[data-side="${side}"] .name`).textContent = state.names[side] || '';
         el.querySelector(`.bar[data-side="${side}"] .bar-btn.check`).classList.toggle('on', Boolean(state.checks[side]));
+        const clear = el.querySelector(`.clear-btn[data-side="${side}"]`);
+        if (clear) clear.hidden = state.items[side].length === 0;
         const box = el.querySelector(`.items[data-side="${side}"]`);
         box.innerHTML = '';
         state.items[side].forEach((item, i) => {

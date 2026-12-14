@@ -172,6 +172,29 @@ def main():
             expect(host.locator(f'{TOP} .row')).to_have_count(0)
             print('OK 항목 삭제')
 
+            # 5-7) 채팅 명령 !추가 (목록에 없는 항목을 일회성으로)
+            viewer.fill('.chat-form input', '!추가 할모람20분')
+            viewer.press('.chat-form input', 'Enter')
+            expect(host.locator(f'{TOP} .row .label')).to_have_text(['할모람20분'])
+            expect(host.locator('.chat-msg.system').last).to_contain_text("'할모람20분' 추가")
+            expect(viewer.locator('.chat-msg.system').last).to_contain_text("'할모람20분' 추가")
+            assert host.locator('.chat-msg.viewer', has_text='!추가').count() == 0  # 명령은 채팅으로 안 보임
+            host.fill('.chat-form input', '!추가 노래 한 곡')
+            host.press('.chat-form input', 'Enter')
+            expect(viewer.locator(f'{BOT} .row .label')).to_contain_text(['노래 한 곡'])
+            print('OK !추가 명령')
+
+            # 5-8) 전체 삭제: 내 칸에만 있고, 누르면 바로 비움
+            expect(viewer.locator('.clear-btn[data-side="top"]')).to_be_visible()
+            assert viewer.locator('.clear-btn[data-side="bottom"]').count() == 0
+            assert host.locator('.clear-btn[data-side="top"]').count() == 0
+            viewer.screenshot(path=f'{SHOTS}/10_viewer_clear.png')
+            viewer.click('.clear-btn[data-side="top"]')
+            expect(host.locator(f'{TOP} .row')).to_have_count(0)
+            expect(viewer.locator('.clear-btn[data-side="top"]')).to_be_hidden()
+            expect(viewer.locator(f'{BOT} .row')).not_to_have_count(0)  # 상대 칸은 그대로
+            print('OK 전체 삭제')
+
             # 6) 두 번째 시청자는 거절, 첫 시청자 유지
             second = page(VIEWER_URL + '&guest=1')
             second.fill('#codeInput', code)

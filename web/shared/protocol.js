@@ -5,10 +5,11 @@
   if (typeof module === 'object' && module.exports) module.exports = P;
   else root.NegoProtocol = P;
 })(typeof self !== 'undefined' ? self : this, function () {
-  const PROTO_VERSION = 2; // 메시지 규칙이 바뀌면 올림 (예전 페이지는 새로고침 안내)
+  const PROTO_VERSION = 3; // 메시지 규칙이 바뀌면 올림 (예전 페이지는 새로고침 안내)
   const PEER_PREFIX = 'nego-table-v2-'; // PeerJS 아이디 = 이 글자 + 방 코드
   const CHAT_MAX = 200;                 // 채팅 한 번에 최대 글자 수
   const NAME_MAX = 40;
+  const CUSTOM_MAX = 60;               // !추가 로 넣는 항목 이름 최대 글자 수
   const AUTH_MAX = 512;                 // 치지직 인증 코드/state 최대 길이
   const SIDES = ['top', 'bottom'];
 
@@ -85,6 +86,8 @@
   //   check : [체크] 켜기/끄기
   //   confirm {yes} : 확인 팝업에서 [진행]/[거절]
   //   menu : [추가] 팝업에 쓸 항목 목록 요청 (시청자만)
+  //   clear : 내 칸 전체 삭제
+  //   custom {label} : 채팅 명령 '!추가 내용' (목록에 없는 항목을 일회성으로 추가). 방송인 프로그램이 채팅에서 꺼내 씀
   function parseAction(m) {
     switch (m.op) {
       case 'add': {
@@ -96,11 +99,19 @@
         return { type: 'act', op: 'count', index: m.index, delta: m.delta };
       case 'confirm':
         return typeof m.yes === 'boolean' ? { type: 'act', op: 'confirm', yes: m.yes } : null;
-      case 'nudge': case 'reject': case 'check': case 'menu':
+      case 'nudge': case 'reject': case 'check': case 'menu': case 'clear':
         return { type: 'act', op: m.op };
       default:
         return null;
     }
+  }
+
+  // 채팅 명령: '!추가 할모람20분' → { op: 'custom', label: '할모람20분' } / 명령이 아니면 null
+  function parseChatCommand(text) {
+    const m = /^!추가\s+(.+)$/.exec(cleanChat(text));
+    if (!m) return null;
+    const label = m[1].trim().slice(0, CUSTOM_MAX);
+    return label ? { op: 'custom', label } : null;
   }
 
   // 버튼 하나를 처리한 새 상태를 돌려줌 (원래 state 는 그대로)
@@ -116,8 +127,11 @@
     const list = st.items[side];
 
     switch (a.op) {
-      case 'add': {
-        if (st.confirm || !labels || !labels.has(a.label)) return same;
+      case 'add':
+      case 'custom': {
+        if (a.op === 'add' && (!labels || !labels.has(a.label))) return same;
+        if (a.op === 'custom') a = { ...a, label: cleanChat(a.label).slice(0, CUSTOM_MAX) };
+        if (st.confirm || !a.label) return same;
         const found = list.find((it) => it.label === a.label);
         if (found) found.count += 1;
         else list.push({ label: a.label, count: 1 });
@@ -131,6 +145,11 @@
         uncheckAll();
         return done();
       }
+      case 'clear':
+        if (st.confirm || !list.length) return same;
+        st.items[side] = [];
+        uncheckAll();
+        return done();
       case 'nudge':
         return { state, changed: false, effects: [{ flash: 'green' }] };
       case 'reject':
@@ -197,7 +216,7 @@
   }
 
   return {
-    PROTO_VERSION, PEER_PREFIX, CHAT_MAX, NAME_MAX,
+    PROTO_VERSION, PEER_PREFIX, CHAT_MAX, NAME_MAX, CUSTOM_MAX, parseChatCommand,
     makeRoomCode, isRoomCode, peerIdFor, emptyState, cleanChat,
     parseViewerMessage, parseHostMessage, applyAction,
   };

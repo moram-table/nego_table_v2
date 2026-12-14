@@ -68,6 +68,7 @@ async function init() {
     placeholder: config.topPlaceholder || 'OOO',
     onButton: onHostButton,
     onCount: (side, index, delta) => queueAction('bottom', { op: 'count', index, delta }),
+    onClear: () => queueAction('bottom', { op: 'clear' }),
   });
   picker = NegoPicker.create({ onPick: (label) => queueAction('bottom', { op: 'add', label }) });
   confirmBox = NegoConfirm.create({
@@ -75,10 +76,10 @@ async function init() {
     onAnswer: (yes) => queueAction('bottom', { op: 'confirm', yes }),
   });
   chat = NegoChat.create($('#chat'), {
-    onSend: sendHostChat,
+    onSend: sendHostChat, // '!추가 내용' 은 채팅 대신 내 칸에 항목 추가
     emptyText: '시청자가 들어오면 여기서 채팅해요',
+    placeholder: '메시지 (!추가 ○○ 로 항목 추가)',
   });
-  chat.setEnabled(false);
 
   $('#openServer').addEventListener('click', openServer);
   $('#closeServer').addEventListener('click', () => closeServer());
@@ -212,7 +213,6 @@ function closeServer(quiet = false) {
   net.ready = false;
   clearViewerSide();
   render();
-  chat.setEnabled(false);
   $('#roomCode').hidden = true;
   $('#openServer').hidden = false;
   $('#closeServer').hidden = true;
@@ -281,7 +281,6 @@ async function onViewerMessage(conn, data) {
     state.names.top = name.slice(0, P.NAME_MAX);
     net.room.send(conn, { type: 'welcome', name: state.names.top });
     render(); // 상태도 같이 보냄
-    chat.setEnabled(true);
     setStatus(`접속 중: ${state.names.top}`, true);
     // 새 사람이 들어오면 이전 채팅은 지우고 새로 시작
     chat.clear();
@@ -305,6 +304,8 @@ async function onViewerMessage(conn, data) {
     net.chatTimes = net.chatTimes.filter((t) => now - t < CHAT_BURST.ms);
     if (net.chatTimes.length >= CHAT_BURST.count) return; // 도배는 버림
     net.chatTimes.push(now);
+    const cmd = P.parseChatCommand(m.text);
+    if (cmd) { runChatCommand('top', cmd); return; }
     const msg = { type: 'chat', from: 'viewer', name: state.names.top, text: m.text, ts: now };
     showChat(msg);
     net.room.send(conn, msg); // 시청자 화면에도 확정된 메시지로 표시
@@ -320,13 +321,26 @@ function onViewerLeave(conn) {
   net.ready = false;
   clearViewerSide();
   render();
-  chat.setEnabled(false);
   if (net.room) setStatus('시청자를 기다리는 중 (코드를 눌러서 보기)');
   if (wasReady) showChat({ from: 'system', text: `${name} 님이 나갔어요` });
 }
 
+// 채팅 명령 '!추가 내용' → 그 사람 칸에 일회성 항목 추가 (목록 파일에는 저장 안 함)
+async function runChatCommand(side, cmd) {
+  const before = state;
+  await queueAction(side, cmd);
+  if (state === before) {
+    if (side === 'bottom') toast('지금은 추가할 수 없어요 (확정 팝업 중)');
+    return;
+  }
+  const who = state.names[side] || (side === 'top' ? '시청자' : '방송인');
+  systemChat(`${who} 님이 '${cmd.label}' 추가`);
+}
+
 function sendHostChat(text) {
-  if (!net.ready) return;
+  const cmd = P.parseChatCommand(text);
+  if (cmd) { runChatCommand('bottom', cmd); return; } // 시청자가 없어도 쓸 수 있음
+  if (!net.ready) { toast('시청자가 들어오면 채팅할 수 있어요 (!추가 는 지금도 가능)'); return; }
   const msg = { type: 'chat', from: 'host', name: state.names.bottom || '방송인', text, ts: Date.now() };
   showChat({ ...msg, mine: true });
   net.room.send(net.viewer, msg);

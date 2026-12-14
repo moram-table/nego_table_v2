@@ -36,6 +36,7 @@
       else if (kind === 'check') act({ op: 'check' });
     },
     onCount: (side, index, delta) => act({ op: 'count', index, delta }),
+    onClear: () => act({ op: 'clear' }),
   });
   const picker = NegoPicker.create({ onPick: (label) => act({ op: 'add', label }) });
   const confirmBox = NegoConfirm.create({ mySide: 'top', onAnswer: (yes) => act({ op: 'confirm', yes }) });
@@ -43,6 +44,7 @@
   const chat = NegoChat.create($('#chat'), {
     onSend: (text) => conn && conn.send({ type: 'chat', text }),
     emptyText: '접속하면 방송인과 채팅할 수 있어요',
+    placeholder: '메시지 (!추가 ○○ 로 항목 추가)',
   });
 
   function resetBoard() {
