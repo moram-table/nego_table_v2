@@ -287,3 +287,9 @@ test('이상한 조각은 무시', () => {
   assert.strictEqual(j.add({ type: 'wire', id: 'x', i: 0, n: 1, data: '{망가짐' }), null);
   assert.strictEqual(j.add({ type: 'wire', id: 'y', i: 0, n: 99999, data: '' }), null);
 });
+
+test('글꼴 메시지 (방송인 → 시청자)', () => {
+  assert.deepStrictEqual(P.parseHostMessage({ type: 'look', font: 'nanum-gothic' }), { type: 'look', font: 'nanum-gothic' });
+  assert.strictEqual(P.parseHostMessage({ type: 'look', font: '"; }body{' }), null);
+  assert.strictEqual(P.parseHostMessage({ type: 'look' }), null);
+});

@@ -5,7 +5,7 @@
   if (typeof module === 'object' && module.exports) module.exports = P;
   else root.NegoProtocol = P;
 })(typeof self !== 'undefined' ? self : this, function () {
-  const PROTO_VERSION = 5; // 메시지 규칙이 바뀌면 올림 (예전 페이지는 새로고침 안내)
+  const PROTO_VERSION = 6; // 메시지 규칙이 바뀌면 올림 (예전 페이지는 새로고침 안내)
   const PEER_PREFIX = 'nego-table-v2-'; // PeerJS 아이디 = 이 글자 + 방 코드
   const CHAT_MAX = 200;                 // 채팅 한 번에 최대 글자 수
   const NAME_MAX = 40;
@@ -313,6 +313,8 @@
         return { type: 'welcome', name: str(m.name, NAME_MAX) };
       case 'reject':
         return { type: 'reject', reason: str(m.reason, CHAT_MAX) };
+      case 'look': // 방송인이 고른 채팅·항목 글꼴 (shared/fonts.js 의 key)
+        return typeof m.font === 'string' && /^[a-z0-9-]{1,30}$/.test(m.font) ? { type: 'look', font: m.font } : null;
       case 'flash':
         return m.color === 'green' || m.color === 'red' ? { type: 'flash', color: m.color } : null;
       case 'menu':

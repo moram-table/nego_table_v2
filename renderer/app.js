@@ -18,6 +18,7 @@ const bridge = window.api || {
   saveCapture: async (rect, name, log) => ({ file: `(미리보기) ${name}.png`, logFile: log ? `(미리보기) ${name}.txt` : null }),
   loadImages: async () => ({ cancel: null, confirm: null, background: null }),
   chzzkProfile: async () => ({ ok: true, name: '미리보기시청자' }),
+  onFont: () => {},
   loadEmotes: async () => ({ dir: '(브라우저 미리보기)', missing: false, emotes: previewEmotes(), skipped: [] }),
   onEditItems: () => {},
   onReloadImages: () => {},
@@ -72,6 +73,8 @@ let picker;
 let confirmBox;
 // 협상 확정 때 같이 저장할 채팅 기록 (새 시청자가 들어오면 비움)
 let chatLog = [];
+// 채팅·항목 글꼴 (메뉴 [꾸미기 > 글꼴], shared/fonts.js)
+let font = NegoFonts.DEFAULT;
 // 채팅 이모티콘 (data/img/icon 의 gif·png). [{ name, src }]
 let emotes = [];
 
@@ -137,6 +140,7 @@ async function init() {
   const data = await bridge.loadData();
   config = data.config || {};
   applyTheme(config.theme || {});
+  font = NegoFonts.applyFont((config.theme || {}).font);
   state = P.emptyState(config.bottomName || '');
 
   board = NegoBoard.create($('#board'), {
@@ -165,6 +169,10 @@ async function init() {
   initEditor();
   bridge.onEditItems(openEditor);
   bridge.onToast(toast);
+  bridge.onFont((key) => {
+    font = NegoFonts.applyFont(key);
+    sendViewer({ type: 'look', font });
+  });
   bridge.onAbout(openAbout);
   $('#aboutModal').addEventListener('click', (e) => {
     if (e.target.id === 'aboutModal' || e.target.closest('[data-close]')) closeAbout();
@@ -365,6 +373,7 @@ async function onViewerMessage(conn, data) {
     chat.clear();
     chatLog = [];
     systemChat(`${state.names.top} 님이 들어왔어요`);
+    net.room.send(conn, { type: 'look', font });
     sendEmotesToViewer(conn);
     return;
   }

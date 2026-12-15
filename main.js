@@ -6,6 +6,7 @@ const fs = require('fs');
 const { fetchChzzkProfile } = require('./chzzk');
 const { formatChatLog, uniqueBase, viewerFolder } = require('./chatlog');
 const { scanEmotes } = require('./emotes');
+const NegoFonts = require('./web/shared/fonts.js');
 
 const ROOT = __dirname; // 앱 코드 위치 (exe 안에서는 읽기 전용)
 const ICON_FILE = path.join(ROOT, 'data', 'img', 'icon', '모람님.png');
@@ -33,7 +34,8 @@ const IMAGES = {
 };
 // 로딩 화면 배경 (exe 를 열자마자 보이는 화면)
 const LOADING_IMAGE = 'back/로딩 배경.gif';
-const LOADING_MIN_MS = 1500; // 로딩 화면을 최소 이 시간(ms)만큼 보여줌
+const LOADING_MIN_MS = 2000;     // 로딩 그림이 화면에 뜬 뒤 최소 이 시간(ms)만큼 보여줌 (출처를 읽을 수 있게)
+const LOADING_WAIT_MAX_MS = 3000; // 그림이 늦게 뜨더라도 이 시간 넘게는 기다리지 않음
 // 메인 화면 배경 (선택). 앞에 있는 것부터 찾아서 처음 있는 걸 씀
 const BACKGROUND_FILES = ['png', 'jpg', 'jpeg', 'webp', 'gif']
   .flatMap((ext) => [`back/background.${ext}`, `background.${ext}`]);
@@ -154,6 +156,12 @@ async function chooseSaveDir() {
   toast(`저장 폴더: ${result.filePaths[0]}`);
 }
 
+// 지금 고른 채팅·항목 글꼴 (없거나 모르는 값이면 기본)
+function currentFont() {
+  const key = ((readConfig().theme || {}).font) || NegoFonts.DEFAULT;
+  return NegoFonts.isFontKey(key) ? key : NegoFonts.DEFAULT;
+}
+
 // ---------- 창 / 메뉴 ----------
 function buildMenu() {
   // 로딩 중에는 메뉴를 눌러도 무시
@@ -180,6 +188,21 @@ function buildMenu() {
       submenu: [
         { label: '이미지 폴더 열기 (data/img)', click: () => { fs.mkdirSync(IMG_DIR, { recursive: true }); shell.openPath(IMG_DIR); } },
         { label: '이미지·테마 다시 불러오기', click: send('app:reloadImages') },
+        { type: 'separator' },
+        {
+          // 채팅·항목 글꼴. 고르면 바로 바뀌고 시청자 화면에도 적용 (data/config.json 의 theme.font 에 저장)
+          label: '글꼴',
+          submenu: NegoFonts.FONTS.map((f) => ({
+            label: f.label,
+            type: 'radio',
+            checked: currentFont() === f.key,
+            click: () => {
+              const cfg = readConfig();
+              setConfig({ theme: { ...(cfg.theme || {}), font: f.key } });
+              if (appReady) win.webContents.send('theme:font', f.key);
+            },
+          })),
+        },
       ],
     },
   ];
@@ -241,8 +264,12 @@ function showLoading() {
 // 2) 로딩 화면이 보이는 동안 폴더 생성 등 준비 → 3) 메인 화면으로 전환
 async function startApp() {
   createWindow();
+  // 로딩 그림이 실제로 화면에 뜨면 loading.js 가 'loading:shown' 을 보냄 → 그때부터 2초
+  const shown = new Promise((resolve) => {
+    ipcMain.once('loading:shown', () => resolve(Date.now()));
+    setTimeout(() => resolve(Date.now()), LOADING_WAIT_MAX_MS);
+  });
   await showLoading();
-  const startedAt = Date.now();
 
   // 로딩 화면이 실제로 그려질 틈을 준 뒤 무거운 작업 시작
   await new Promise((r) => setTimeout(r, 50));
@@ -253,7 +280,8 @@ async function startApp() {
     console.error('[data] 준비 실패:', err);
   }
 
-  const wait = LOADING_MIN_MS - (Date.now() - startedAt);
+  const shownAt = await shown; // 그림이 뜬 순간 (데이터 준비는 그동안 같이 진행)
+  const wait = LOADING_MIN_MS - (Date.now() - shownAt);
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
 
   await win.loadFile(path.join(ROOT, 'renderer', 'index.html'));

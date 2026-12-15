@@ -89,6 +89,14 @@
         b.addEventListener('click', () => insertEmote(name));
         panel.append(b);
       });
+      // 맨 아래 오른쪽 출처 (shared/credits.js 의 emote)
+      const credit = root.CREDITS && root.CREDITS.emote;
+      if (credit && names.length) {
+        const c = document.createElement('div');
+        c.className = 'emote-credit';
+        c.textContent = credit;
+        panel.append(c);
+      }
     }
 
     // ---------- 입력칸 ----------

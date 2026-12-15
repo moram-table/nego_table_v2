@@ -25,7 +25,8 @@
   --check-on: #5aa83e;
 
   --font-title: "Jua", "Malgun Gothic", sans-serif;
-  --font-body: "Gowun Dodum", "Malgun Gothic", sans-serif;
+  --font-body: "Jua", "Malgun Gothic", sans-serif; /* 채팅·항목 글꼴: 방송인이 [꾸미기 > 글꼴] 로 바꿈 (shared/fonts.js) */
+  --body-scale: 1;
   --radius: 22px;
 }
 
@@ -174,7 +175,7 @@ body.capturing .clear-btn { display: none !important; } /* 저장 이미지에�
   display: flex;
   align-items: center;
   gap: 14px;
-  font-size: 21px;
+  font-size: calc(21px * var(--body-scale, 1));
 }
 .row .label {
   white-space: nowrap;
@@ -303,7 +304,7 @@ body.capturing .clear-btn { display: none !important; } /* 저장 이미지에�
   border-bottom: 1px solid rgba(138, 90, 53, .18);
   background: var(--cream);
   padding: 12px 30px;
-  font: 17px var(--font-body);
+  font: calc(17px * var(--body-scale, 1)) var(--font-body);
   cursor: pointer;
 }
 .acc-item::before { content: "🌰 "; }
@@ -573,7 +574,7 @@ body.capturing .clear-btn { display: none !important; } /* 저장 이미지에�
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 17px;
+  font-size: calc(17px * var(--body-scale, 1));
   line-height: 1.5;
 }
 .chat-log::-webkit-scrollbar { width: 6px; }
@@ -582,7 +583,7 @@ body.capturing .clear-btn { display: none !important; } /* 저장 이미지에�
 .chat-msg .who { font-family: var(--font-title); margin-right: 6px; }
 .chat-msg.host .who { color: var(--host); }
 .chat-msg.viewer .who { color: var(--viewer); }
-.chat-msg.system { text-align: center; font-size: 14px; color: rgba(74, 46, 26, .6); }
+.chat-msg.system { text-align: center; font-size: calc(14px * var(--body-scale, 1)); color: rgba(74, 46, 26, .6); }
 .chat-empty { margin: auto; color: rgba(74, 46, 26, .45); font-size: 14px; }
 .chat-form { display: flex; border-top: 2px dashed var(--brown-soft); }
 .chat-form { align-items: stretch; }
@@ -595,7 +596,7 @@ body.capturing .clear-btn { display: none !important; } /* 저장 이미지에�
   outline: none;
   background: rgba(255, 255, 255, .6);
   padding: 10px 12px;
-  font: 16px/1.5 var(--font-body);
+  font: calc(16px * var(--body-scale, 1))/1.5 var(--font-body);
   color: var(--brown-dark);
   white-space: pre-wrap;
   word-break: break-word;
@@ -605,7 +606,7 @@ body.capturing .clear-btn { display: none !important; } /* 저장 이미지에�
 .chat-input:empty::before {
   content: attr(data-placeholder);
   display: block;
-  font-size: 14px;
+  font-size: calc(14px * var(--body-scale, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -699,5 +700,12 @@ body.capturing .bar-btn:disabled { opacity: 1; }
   line-height: 1.5;
   color: rgba(74, 46, 26, .75);
   padding: 4px 6px 8px;
+}
+.emote-credit {
+  grid-column: 1 / -1;
+  justify-self: end;
+  padding: 2px 4px 0;
+  font: 12px var(--font-title);
+  color: rgba(74, 46, 26, .55);
 }
 .emote-thumb { display: block; width: 48px; height: 48px; object-fit: contain; margin: auto; }

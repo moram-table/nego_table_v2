@@ -76,6 +76,8 @@ def main():
             lost.fill('#codeInput', '0000' if code != '0000' else '1111')
             lost.click('#joinBtn')
             expect(lost.locator('#joinStatus')).to_contain_text('방을 찾을 수 없어요', timeout=20000)
+            if os.path.exists(os.path.join(ROOT, 'web', 'img', 'loading.gif')):
+                expect(lost.locator('#splash')).to_be_hidden()  # 실패하면 로딩 화면 바로 사라짐
             print('OK 잘못된 코드')
 
             # 3) 치지직 로그인에서 돌아온 상황 (state 확인 → 자동 접속 → 방송인이 닉네임 확인)
@@ -155,7 +157,21 @@ def main():
             host.click('.chat-form button[type=submit]')
             expect(viewer.locator('.chat-msg.host').last.locator('img[data-emote="초코우유"]')).to_have_count(1)
             viewer.screenshot(path=f'{SHOTS}/11_viewer_emotes.png')
-            print('OK 이모티콘 (입력칸에 섞어 넣기)')
+            viewer.click('.emote-btn')
+            expect(viewer.locator('.emote-credit')).to_have_text('이모티콘 · 메주 작가')
+            viewer.keyboard.press('Escape')
+            print('OK 이모티콘 (입력칸에 섞어 넣기, 목록 아래 출처)')
+
+            # 5-0-1) 글꼴: 방송인이 바꾸면 시청자 화면도 같이
+            FONT = "() => getComputedStyle(document.documentElement).getPropertyValue('--font-body')"
+            assert 'Jua' in viewer.evaluate(FONT), viewer.evaluate(FONT)  # 기본 = 주아
+            host.evaluate("() => { font = NegoFonts.applyFont('dongle'); sendViewer({ type: 'look', font }); }")
+            viewer.wait_for_function(f"() => ({FONT})().includes('Dongle')", timeout=5000)
+            assert 'Dongle' in host.evaluate(FONT)
+            viewer.screenshot(path=f'{SHOTS}/19_viewer_font_dongle.png')
+            host.evaluate("() => { font = NegoFonts.applyFont('jua'); sendViewer({ type: 'look', font }); }")
+            viewer.wait_for_function(f"() => ({FONT})().includes('Jua')", timeout=5000)
+            print('OK 글꼴 바꾸기 → 시청자도 적용')
 
             # 5-1) [추가]: 시청자가 방송인 목록에서 고름 → 양쪽에 표시
             TOP = '.items[data-side="top"]'
@@ -282,6 +298,14 @@ def main():
             g = page(VIEWER_URL + '&guest=1')
             g.fill('#codeInput', code)
             g.click('#joinBtn')
+            if os.path.exists(os.path.join(ROOT, 'web', 'img', 'loading.gif')):
+                # 접속 로딩 화면: [접속] 누르면 바로 뜨고, 연결 후 2초쯤 지나 사라짐
+                expect(g.locator('#splash')).to_be_visible(timeout=2000)
+                expect(g.locator('#splashCredit')).to_have_text('로딩 화면 · 봄파카 작가')
+                g.screenshot(path=f'{SHOTS}/21_viewer_connect_splash.png')
+                t0 = time.time()
+                expect(g.locator('#splash')).to_be_hidden(timeout=8000)
+                print('OK 접속 로딩 화면 (%.1f초 뒤 사라짐)' % (time.time() - t0))
             expect(g.locator('#inRoom')).to_be_visible(timeout=15000)
             expect(host.locator('.bar[data-side="top"] .name')).to_have_text('게스트')
             # 새 사람이 들어오면 이전 채팅은 지워지고 입장 메시지만

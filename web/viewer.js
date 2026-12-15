@@ -115,6 +115,46 @@
     SS.set('authState', state);
   }
 
+  // ---------- 접속 로딩 화면 (A: web/img/loading.gif) ----------
+  // 그림은 페이지를 열 때 미리 받아둠 → [접속] 을 누르는 순간 바로 뜸
+  // 연결(방송인 확인)까지 끝나고 + 뜬 지 2초가 지나면 사라짐. 실패하면 바로 사라짐. 누르면 건너뜀
+  const SPLASH_MIN_MS = 2000;
+  const splash = (() => {
+    const box = $('#splash');
+    const img = $('#splashImg');
+    let ready = false;   // 그림을 받아둠 (없으면 로딩 화면 없이 진행)
+    let shownAt = 0;
+    let timer = null;
+    // 그림 주소는 index.html 에 있음 (배포 때 버전이 붙음). 숨겨져 있어도 미리 받아둠
+    if (img.complete && img.naturalWidth > 0) ready = true;
+    else img.addEventListener('load', () => { ready = true; });
+    $('#splashCredit').textContent = (window.CREDITS && window.CREDITS.loading) || '';
+
+    const hideNow = () => {
+      clearTimeout(timer);
+      if (box.hidden) return;
+      box.classList.add('out');
+      timer = setTimeout(() => { box.hidden = true; box.classList.remove('out'); }, 400);
+    };
+    box.addEventListener('click', hideNow);
+    return {
+      show() {
+        if (!ready) return;
+        clearTimeout(timer);
+        box.classList.remove('out');
+        box.hidden = false;
+        shownAt = performance.now();
+      },
+      // 연결 성공: 2초는 채우고 사라짐
+      done() {
+        if (box.hidden) return;
+        clearTimeout(timer);
+        timer = setTimeout(hideNow, Math.max(0, SPLASH_MIN_MS - (performance.now() - shownAt)));
+      },
+      fail: hideNow,
+    };
+  })();
+
   // ---------- 접속 ----------
   async function connect(code) {
     // 인증 코드는 한 번만 쓸 수 있으니 꺼내면서 지움
@@ -127,12 +167,14 @@
     rejectReason = '';
     setBusy(true);
     setJoinStatus('방송인에게 연결하는 중…');
+    splash.show();
     try {
       conn = await NegoNet.joinRoom(code, { peerOptions, onMessage, onClose });
     } catch (err) {
       conn = null;
       setBusy(false);
       setJoinStatus(err.message, true);
+      splash.fail();
       return;
     }
     conn.send({ type: 'hello', proto: P.PROTO_VERSION, authCode, authState, guest: GUEST && !authCode });
@@ -147,6 +189,7 @@
       setBusy(false);
       showJoined(true);
       $('#roomStatus').textContent = `${m.name} 님으로 접속했어요`;
+      splash.done();
     } else if (m.type === 'state') {
       board.render(m.state);
       confirmBox.render(m.state);
@@ -156,6 +199,8 @@
     } else if (m.type === 'emote') {
       const done = emoteParts.add(m);
       if (done) chat.setEmoteImage(done.name, done.src);
+    } else if (m.type === 'look') {
+      NegoFonts.applyFont(m.font); // 방송인이 고른 글꼴
     } else if (m.type === 'flash') {
       board.flash(m.color);
     } else if (m.type === 'menu') {
@@ -173,6 +218,7 @@
   function onClose() {
     const wasJoined = !$('#inRoom').hidden;
     conn = null;
+    splash.fail();
     chat.setEmotes([], '접속하면 쓸 수 있어요');
     emoteParts = P.emoteAssembler();
     setBusy(false);
