@@ -34,8 +34,8 @@ const IMAGES = {
 };
 // 로딩 화면 배경 (exe 를 열자마자 보이는 화면)
 const LOADING_IMAGE = 'back/로딩 배경.gif';
-const LOADING_MIN_MS = 2000;     // 로딩 그림이 화면에 뜬 뒤 최소 이 시간(ms)만큼 보여줌 (출처를 읽을 수 있게)
-const LOADING_WAIT_MAX_MS = 3000; // 그림이 늦게 뜨더라도 이 시간 넘게는 기다리지 않음
+const LOADING_MIN_MS = 3000;     // 로딩 그림이 화면에 뜬 뒤 최소 이 시간(ms)만큼 보여줌 (출처를 읽을 수 있게)
+const LOADING_WAIT_MAX_MS = 5000; // 그림이 늦게 뜨더라도 이 시간 넘게는 기다리지 않음
 // 메인 화면 배경 (선택). 앞에 있는 것부터 찾아서 처음 있는 걸 씀
 const BACKGROUND_FILES = ['png', 'jpg', 'jpeg', 'webp', 'gif']
   .flatMap((ext) => [`back/background.${ext}`, `background.${ext}`]);
