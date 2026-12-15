@@ -1,0 +1,8 @@
+1. exe를 원하는 경로에 둔다.(해당 경로에 data, captures 폴더 생성 예정)
+2. exe를 실행 후 생성된 data폴더 안의 secret.json 파일 열기(메모장도 가능)
+3. "" 안에 juAtMtgrDucbobf9GRmIcURgCT0HWl4EGB43oltPlUU 추가
+	- { "chzzkClientSecret": "juAtMtgrDucbobf9GRmIcURgCT0HWl4EGB43oltPlUU" }
+
+4. 협상 참여할 시청자에게 링크 공유(https://moram-table.github.io/nego_table_v2/)
+5. 서버 열기 후 마스킹 된 4자리 숫자 클릭하여 접근할 상대에게 공유(혹 다른 사람이 접근해도 치지직 연동으로 닉네임 나오므로 확인 가능)
+6. 협의 완료 후 자동 저장.
